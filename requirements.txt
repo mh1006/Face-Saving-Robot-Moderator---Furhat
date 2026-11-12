@@ -1,0 +1,3 @@
+furhat-remote-api
+sounddevice
+numpy
