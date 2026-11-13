@@ -13,9 +13,12 @@ Act   : greeting, gaze to the speaker, nods, B / C lines, barge-in stop.
 """
 
 import argparse
+import atexit
 import csv
 import os
 import queue
+import signal
+import sys
 import threading
 import time
 
@@ -23,6 +26,11 @@ import config as C
 import readchar
 from robot import FakeFurhat, FurhatAsr, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
+
+try:
+    import termios
+except ImportError:
+    termios = None
 
 HELP = """
 Keys:  a/b/c policy     7/8/9 scenario     w warm-up   s start round   e end phase
@@ -207,16 +215,34 @@ class KeyboardReader:
 
     def __init__(self):
         self.keys = queue.Queue()
+        self.stop_event = threading.Event()
+        self._terminal_settings = None
+        if termios is not None:
+            self._terminal_settings = (sys.stdin.fileno(), termios.tcgetattr(sys.stdin.fileno()))
         self.thread = threading.Thread(target=self._read, daemon=True)
 
     def start(self):
         self.thread.start()
 
     def _read(self):
-        while True:
-            key = readchar.readkey()
-            if len(key) == 1:
-                self.keys.put(key.lower())
+        try:
+            while not self.stop_event.is_set():
+                key = readchar.readkey()
+                if len(key) == 1:
+                    self.keys.put(key.lower())
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.restore()
+
+    def restore(self):
+        if self._terminal_settings is not None:
+            fd, settings = self._terminal_settings
+            termios.tcsetattr(fd, termios.TCSADRAIN, settings)
+
+    def stop(self):
+        self.stop_event.set()
+        self.restore()
 
     def get(self):
         try:
@@ -252,6 +278,13 @@ def main():
     participants = args.names.split(",") if args.names else list(C.PARTICIPANTS)
     keyboard = KeyboardReader()
     keyboard.start()
+    atexit.register(keyboard.restore)
+
+    def handle_sigterm(signum, frame):
+        keyboard.stop()
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, handle_sigterm)
 
     os.makedirs("logs", exist_ok=True)
     logfile = os.path.join("logs", f"session_{time.strftime('%Y%m%d_%H%M%S')}.csv")
@@ -402,6 +435,7 @@ def main():
 
             time.sleep(0.05)
     finally:
+        keyboard.stop()
         robot.stop("quit")
         if session.worker:
             session.worker.join(timeout=3)
