@@ -17,8 +17,15 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 
 ### Setup
 
+    # Windows
     python -m venv .venv
-    .venv\Scripts\pip install -r requirements.txt
+    .venv\Scripts\activate
+    python -m pip install -r requirements.txt
+
+    # Linux / macOS
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install -r requirements.txt
 
 ### Run
 
@@ -36,4 +43,6 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 
 Before a round, with everyone seated in view, press `m` to map faces to names
 (left to right as seen from the robot, order of `--names`). Press `h` for all keys.
+Keyboard controls use the cross-platform `readchar` package and work on Windows,
+Linux, and macOS.
 Logs and per-mic recordings go to `logs/`.

@@ -1,3 +1,4 @@
 furhat-remote-api
 sounddevice
 numpy
+readchar

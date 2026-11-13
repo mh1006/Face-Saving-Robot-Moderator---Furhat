@@ -15,17 +15,14 @@ Act   : greeting, gaze to the speaker, nods, B / C lines, barge-in stop.
 import argparse
 import csv
 import os
+import queue
 import threading
 import time
 
 import config as C
+import readchar
 from robot import FakeFurhat, FurhatAsr, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
-
-try:
-    import msvcrt
-except ImportError:
-    msvcrt = None
 
 HELP = """
 Keys:  a/b/c policy     7/8/9 scenario     w warm-up   s start round   e end phase
@@ -205,10 +202,27 @@ class Session:
             self.answer_requested = True
 
 
-def read_key():
-    if msvcrt and msvcrt.kbhit():
-        return msvcrt.getwch().lower()
-    return None
+class KeyboardReader:
+    """Read single keys in a background thread on Windows, Linux, and macOS."""
+
+    def __init__(self):
+        self.keys = queue.Queue()
+        self.thread = threading.Thread(target=self._read, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def _read(self):
+        while True:
+            key = readchar.readkey()
+            if len(key) == 1:
+                self.keys.put(key.lower())
+
+    def get(self):
+        try:
+            return self.keys.get_nowait()
+        except queue.Empty:
+            return None
 
 
 def parse_args():
@@ -236,8 +250,8 @@ def main():
         if getattr(args, opt) is not None:
             setattr(C, opt.upper(), getattr(args, opt))
     participants = args.names.split(",") if args.names else list(C.PARTICIPANTS)
-    if msvcrt is None:
-        print("Warning: key presses only work on Windows (msvcrt).")
+    keyboard = KeyboardReader()
+    keyboard.start()
 
     os.makedirs("logs", exist_ok=True)
     logfile = os.path.join("logs", f"session_{time.strftime('%Y%m%d_%H%M%S')}.csv")
@@ -302,7 +316,7 @@ def main():
     try:
         while True:
             now = time.time()
-            k = read_key()
+            k = keyboard.get()
             if k and not session.handle_key(k, now):
                 break
 
