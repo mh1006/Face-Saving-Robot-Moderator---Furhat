@@ -1,8 +1,9 @@
 """
 DD2413 Lab 1 - multi-party face-saving moderator (Proposal Section 3).
 
-Sense : Furhat camera tracks the members; per-person voice activity from local
-        mics, extra laptops (mic_client.py) or simulation; Furhat ASR.
+Sense : Furhat camera tracks the members (Realtime API); per-person voice
+        activity from local mics, extra laptops (mic_client.py) or simulation;
+        Furhat ASR.
 Plan  : a member whose share is below THRESHOLD and the lowest in the group
         triggers policy B or C (cooldown, group silence first).
 Act   : greeting, gaze to the speaker, nods, B / C lines, barge-in stop.
@@ -24,7 +25,7 @@ import time
 
 import config as C
 import readchar
-from robot import FakeFurhat, FurhatAsr, Robot
+from robot import FakeFurhat, FurhatAsr, FurhatRealtime, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
 
 try:
@@ -292,12 +293,16 @@ def main():
         csv.writer(f).writerow(["t", "phase", "policy", "scenario", "event", "detail"])
 
     tracker = SpeechTracker(participants)
+    session = Session(None, tracker, participants, logfile)
     if args.dry_run:
         furhat = FakeFurhat(len(participants))
     else:
-        from furhat_remote_api import FurhatRemoteAPI
-        furhat = FurhatRemoteAPI(args.ip)
-    session = Session(None, tracker, participants, logfile)
+        try:
+            furhat = FurhatRealtime(args.ip, C.FURHAT_KEY, log=session.log)
+        except Exception as e:
+            keyboard.stop()
+            sys.exit(f"Cannot reach the Furhat Realtime API at {args.ip}:{C.FURHAT_PORT} ({e}). "
+                     "Is it enabled in the web interface settings?")
     robot = Robot(furhat, tracker, session.log)
     session.robot = robot
     session.log("config", f"participants={participants} window={C.WINDOW} "
@@ -333,10 +338,13 @@ def main():
     print("Waiting for people in front of Furhat...")
     while not robot.users():
         time.sleep(0.5)
-    time.sleep(1.5)
+    deadline = time.time() + C.SEAT_WAIT_S
+    while len(robot.users()) < len(participants) and time.time() < deadline:
+        time.sleep(0.5)
     n_users = len(robot.users())
     session.log("users_detected", str(n_users))
-    robot.calibrate_seats(participants)
+    if not robot.calibrate_seats(participants):
+        print("Not everyone is in view; press m to calibrate seats later.")
     robot.attend_closest()
     robot.speak("greet")
     print(HELP)
@@ -440,6 +448,7 @@ def main():
         if session.worker:
             session.worker.join(timeout=3)
         robot.speak("bye")
+        furhat.close()
         for m in mics:
             m.stop()
         session.log("end")

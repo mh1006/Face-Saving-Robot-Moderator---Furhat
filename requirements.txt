@@ -1,4 +1,5 @@
-furhat-remote-api
+websockets>=12
 sounddevice
 numpy
 readchar
+furhat-remote-api  # only for furhat_testing.py

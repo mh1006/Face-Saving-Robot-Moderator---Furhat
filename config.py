@@ -5,6 +5,11 @@ starting points to be tuned on site / in the pilot.
 
 # ---- robot ------------------------------------------------------------------
 FURHAT_IP = "localhost"          # lab robot: its IP shown on the robot screen / web interface
+# Realtime API: enable it in the web interface settings. Set the key if the
+# chosen security level requires authentication on the local network.
+FURHAT_PORT = 9000
+FURHAT_KEY = None
+GAZE_SPEED = "medium"            # xslow, slow, medium, fast, xfast
 ASR_LANGUAGE = "en-US"
 
 # ---- participants -----------------------------------------------------------
@@ -13,13 +18,14 @@ ASR_LANGUAGE = "en-US"
 PARTICIPANTS = ["Alex", "Sam"]
 SEAT_SORT_DESCENDING = False     # flip if calibration assigns names mirrored
 SEAT_MAX_DIST = 0.45             # a face within this distance (m) of a seat belongs to it
+SEAT_WAIT_S = 10.0               # at start, wait this long for all members to be in view
 
 # ---- voice activity sources -------------------------------------------------
 # Local microphones on this laptop: participant -> sounddevice device
 # (index, name substring, or None for the default input). Run
 # `python moderator.py --list-devices` to see the devices.
 LOCAL_MICS = {
-    "Alex": None,
+    "Boyan": 7,
 }
 # Other laptops run mic_client.py and send voice activity here over UDP.
 UDP_ENABLED = True
@@ -51,8 +57,8 @@ WAKE_WORDS = ["furhat", "fur hat", "for hat", "robot"]
 # ---- timing -----------------------------------------------------------------
 WARMUP_S = 180.0
 ROUND_S = 360.0
-WINDOW = 180.0                   # rolling window for speaking share, s
-MIN_ELAPSED = 60.0               # no intervention earlier in a round, s (proposed)
+WINDOW = 60.0                   # rolling window for speaking share, s
+MIN_ELAPSED = 5               # no intervention earlier in a round, s (proposed)
 MIN_DENOM = 20.0                 # no share if (window - robot speech) < this, s (proposed)
 THRESHOLD = 0.20                 # trigger when a member's share is below this
 REQUIRE_LOWEST = True            # ... and strictly the lowest in the group

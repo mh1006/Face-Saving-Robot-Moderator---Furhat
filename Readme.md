@@ -11,7 +11,7 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 | `config.py` | all settings: participants, microphones, thresholds, scenarios, robot lines |
 | `voice.py` | per-person voice activity: tracker + sources (local mic, UDP, simulation) |
 | `mic_client.py` | runs on an extra laptop, sends one participant's voice activity over UDP |
-| `robot.py` | Furhat wrapper (speech, barge-in stop, seat mapping, gaze, nod) and Furhat ASR |
+| `robot.py` | Furhat Realtime API client, robot wrapper (speech, barge-in stop, seat mapping, gaze, nod) and Furhat ASR |
 | `moderator.py` | main loop: phases, policies A/B/C, experimenter keys, CSV log |
 | `furhat_testing.py` | earlier single-user prototype |
 
@@ -27,6 +27,13 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
     source .venv/bin/activate
     python -m pip install -r requirements.txt
 
+### Furhat Realtime API
+
+The moderator talks to the robot over the Realtime API (WebSocket, port 9000).
+It is disabled by default: enable it in the Furhat web interface settings. If
+the chosen security level requires a key on the local network, put it in
+`config.FURHAT_KEY`. Test requests in the playground at `http://<furhat-ip>:9000/`.
+
 ### Run
 
     # no robot, no people: check the logic
@@ -41,8 +48,9 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
     # find microphone device indices
     python moderator.py --list-devices
 
-Before a round, with everyone seated in view, press `m` to map faces to names
-(left to right as seen from the robot, order of `--names`). Press `h` for all keys.
+At start-up the moderator waits up to `SEAT_WAIT_S` for all members to be in
+view and maps faces to names (left to right as seen from the robot, order of
+`--names`). Press `m` to redo this later. Press `h` for all keys.
 Keyboard controls use the cross-platform `readchar` package and work on Windows,
 Linux, and macOS.
 Logs and per-mic recordings go to `logs/`.
