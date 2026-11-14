@@ -35,6 +35,7 @@ class VoiceprintSource:
                                       min_margin=C.SPK_MIN_MARGIN)
         self.prompt = f"Participants: {', '.join(participants)}. Furhat."
         self.segments = queue.Queue()
+        self.processing = False
         self.mic = MicSegmenter(C.SHARED_MIC, on_segment=lambda *s: self.segments.put(s),
                                 factor=C.NOISE_FACTOR, end_silence=C.SEGMENT_END_SILENCE,
                                 calib=C.CALIBRATION_S, preroll=0.5,
@@ -131,22 +132,33 @@ class VoiceprintSource:
             if label in self.participants:
                 self.tracker.note_live(label)
 
+    @property
+    def pending(self):
+        """True while speech is still being segmented, identified or transcribed."""
+        return (self.mic.buf is not None or not self.mic.out.empty()
+                or not self.segments.empty() or self.processing)
+
     def _worker(self):
         while True:
             t0, t1, audio = self.segments.get()
+            self.processing = True
             try:
                 self._process(t0, t1, audio)
             except Exception as e:
                 self.log("voiceprint_error", repr(e))
+            finally:
+                self.processing = False
 
     def _process(self, t0, t1, audio):
         if self.tracker.robot_time(t0, t1) > 0.5 * (t1 - t0):
+            self.log("utterance_dropped", f"{t1 - t0:.1f} s, overlaps robot speech")
             return
         ident = self.profiles.identify(audio) if self.profiles.names else \
             {"label": "?", "score": 0.0, "margin": 0.0, "reason": "not enrolled",
              "scores": {}, "turns": []}
         label = ident["label"]
         if label == C.ROBOT_LABEL:
+            self.log("utterance_dropped", f"{t1 - t0:.1f} s, robot voice (score {ident['score']:.2f})")
             return
         turns = ident["turns"] or [(0.0, t1 - t0, label)]
         for i, (a, b, lab) in enumerate(turns):

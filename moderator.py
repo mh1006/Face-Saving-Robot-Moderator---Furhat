@@ -12,6 +12,7 @@ Act   : greeting, gaze to the speaker, nods after turns, B / C lines, barge-in s
     python moderator.py                      # real robot, mics from config.py
     python moderator.py --voice voiceprint --asr local --shared-mic 1
     python moderator.py --dry-run --voice voiceprint --asr local     # no robot
+    python moderator.py ... --responder llm        # answers from a chat model (dialogue.py)
     python moderator.py --dry-run --sim-voice --window 40 --min-elapsed 20 --cooldown 20
     python moderator.py --list-devices
 """
@@ -28,6 +29,7 @@ import time
 
 import config as C
 import readchar
+from dialogue import Context, Transcript, Utterance, make_responder
 from robot import FakeFurhat, FurhatAsr, FurhatRealtime, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
 
@@ -39,7 +41,7 @@ except ImportError:
 HELP = """
 Keys:  a/b/c policy     7/8/9 scenario     w warm-up   s start round   e end phase
        1/2/3 topic      j/k/l member       r mark C credit (member + topic)
-       f say neutral fact (Furhat was addressed)       x stop robot speech
+       f answer as if addressed (--responder)          x stop robot speech
        m calibrate seats (all members in view)         h help   q quit
        v (voiceprint mode) redo the introductions / voiceprint enrollment
 """
@@ -60,10 +62,14 @@ class Session:
         self.member = None
         self.pending_credit = None       # (time, member, topic)
         self.last_intervention = -1e9
-        self.fact_idx = 0
         self.answer_requested = False
+        self.addressed = (None, 0.0)     # (speaker, start time) of the last wake-word utterance
+        self.answer_since = 0.0          # when the answer was requested
         self.worker = None
         self.voiceprint = None           # VoiceprintSource in voiceprint mode
+        name = os.path.basename(logfile).replace("session_", "transcript_")
+        self.transcript = Transcript(os.path.join(C.TRANSCRIPT_DIR, name))
+        self.responder = make_responder()
 
     # ---- logging --------------------------------------------------------------
     def log(self, event, detail=""):
@@ -187,11 +193,34 @@ class Session:
             if self.robot.speak("C_invite"):
                 time.sleep(C.C_PAUSE)
 
-    def say_fact(self):
-        facts = C.SCENARIOS[self.scenario]["facts"]
-        fact = facts[self.fact_idx % len(facts)]
-        self.fact_idx += 1
-        self.robot.speak("answer", fact=fact)
+    def context(self):
+        who, t0 = self.addressed
+        asked = " ".join(u.text for u in self.transcript.recent(since=t0)
+                         if who and u.speaker == who and u.t0 >= t0 and not u.robot)
+        start = self.phase_start if self.phase != "idle" else 0
+        return Context(participants=self.participants, phase=self.phase, policy=self.policy,
+                       scenario=C.SCENARIOS[self.scenario],
+                       shares=self.tracker.shares(time.time(), start),
+                       history=self.transcript.recent(C.LLM_CONTEXT_S),
+                       addressed_by=who, addressed_text=asked)
+
+    def answer_ready(self, now):
+        """Answer once the group is quiet and the question is fully transcribed."""
+        if now - self.tracker.last_any_speech() < C.ANSWER_SILENCE:
+            return False
+        waiting = self.voiceprint is not None and self.voiceprint.pending
+        return not waiting or now - self.answer_since > C.ANSWER_MAX_WAIT
+
+    def answer(self):
+        """Furhat was addressed (wake word or key f): the responder decides the line."""
+        t = time.time()
+        text = self.responder.reply(self.context())
+        self.addressed = (None, 0.0)
+        err = getattr(self.responder, "last_error", "")
+        self.log("answer_source", f"{self.responder.name} {time.time() - t:.1f} s"
+                                  + (f" (fallback: {err})" if err else ""))
+        if text:
+            self.robot.speak("answer", fact=text)
 
     # ---- keys -----------------------------------------------------------------
     def handle_key(self, k, now):
@@ -226,6 +255,7 @@ class Session:
         elif k == "e" and self.phase != "idle":
             self.end_phase()
         elif k == "f":
+            self.answer_since = time.time()
             self.answer_requested = True
             self.log("answer_wizard")
         elif k == "x":
@@ -248,7 +278,8 @@ class Session:
     def on_asr(self, text, t0, t1):
         who = self.tracker.dominant_speaker(t0, t1) or "?"
         self.log("asr", f"{who}: {text}")
-        self.check_addressed(text)
+        self.transcript.add(Utterance(who, t0, t1, text, self.phase, "furhat_asr"))
+        self.check_addressed(who, text, t0)
 
     def on_utterance(self, label, t0, t1, text, ident):
         """Voiceprint mode: one identified utterance (text if local ASR is on)."""
@@ -260,11 +291,20 @@ class Session:
         if ident["turns"]:
             detail += ", turns " + "|".join(f"{a:.0f}-{b:.0f}s {l}" for a, b, l in ident["turns"])
         self.log("utterance", detail + "]" + (f": {text}" if text else ""))
+        if text:
+            self.transcript.add(Utterance(label, t0, t1, text, self.phase, "voiceprint"))
         if text and self.phase != "idle":
-            self.check_addressed(text)
+            self.check_addressed(label, text, t0)
 
-    def check_addressed(self, text):
+    def on_said(self, key, text, t0, t1, completed):
+        self.transcript.add(Utterance(C.ROBOT_LABEL, t0, t1, text if completed else text + " [cut off]",
+                                      self.phase, key, robot=True))
+
+    def check_addressed(self, who, text, t0):
         if C.ANSWER_WHEN_ADDRESSED and any(w in text.lower() for w in C.WAKE_WORDS):
+            if not self.answer_requested:
+                self.addressed = (who, t0)
+                self.answer_since = time.time()
             self.answer_requested = True
 
 
@@ -324,6 +364,8 @@ def parse_args():
     ap.add_argument("--profiles", help="voiceprint mode: load saved voiceprints, skip introductions")
     ap.add_argument("--asr", choices=["furhat", "local", "none"], default=C.ASR_BACKEND)
     ap.add_argument("--no-asr", action="store_true", help="same as --asr none")
+    ap.add_argument("--responder", choices=["facts", "llm"], default=C.RESPONDER,
+                    help="what Furhat says when addressed (dialogue.py)")
     ap.add_argument("--list-devices", action="store_true")
     return ap.parse_args()
 
@@ -374,8 +416,11 @@ def main():
             sys.exit(f"Cannot reach the Furhat Realtime API at {args.ip}:{C.FURHAT_PORT} ({e}). "
                      "Is it enabled in the web interface settings?")
     robot = Robot(furhat, tracker, session.log)
+    robot.on_said = session.on_said
     session.robot = robot
+    session.responder = make_responder(args.responder)
     session.log("config", f"participants={participants} voice={args.voice} asr={asr_backend} "
+                          f"responder={args.responder} "
                           f"window={C.WINDOW} min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
                           f"threshold={C.THRESHOLD} mute={C.MUTE_WHILE_ROBOT_SPEAKS} "
                           f"barge_in={C.BARGE_IN}")
@@ -513,9 +558,9 @@ def main():
                 continue
 
             # answer when addressed
-            if session.answer_requested and now - tracker.last_any_speech() >= 0.5:
+            if session.answer_requested and session.answer_ready(now):
                 session.answer_requested = False
-                session.run_async(session.say_fact)
+                session.run_async(session.answer)
                 continue
 
             # interventions

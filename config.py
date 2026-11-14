@@ -76,6 +76,21 @@ LOCAL_ASR_MODEL = "large-v3-turbo"
 LOCAL_ASR_CPU = False            # True on laptops without an NVIDIA GPU (use a small model)
 ANSWER_WHEN_ADDRESSED = True     # policy A rule; applied in all policies
 WAKE_WORDS = ["furhat", "fur hat", "for hat", "robot"]
+ANSWER_SILENCE = 0.5             # s of group silence before answering
+ANSWER_MAX_WAIT = 6.0            # s; answer even if speech is still being transcribed
+
+# ---- what Furhat says when addressed (dialogue.py) ---------------------------
+#   "facts": cycle through the scenario's neutral facts (proposal: no opinions)
+#   "llm"  : ask a chat model (any OpenAI-compatible endpoint, e.g. OpenAI or a
+#            local Ollama); falls back to the facts on error or timeout
+RESPONDER = "facts"
+LLM_URL = "https://api.openai.com/v1/chat/completions"
+#   local Ollama: "http://localhost:11434/v1/chat/completions"
+LLM_MODEL = "gpt-4o-mini"
+LLM_API_KEY_ENV = "OPENAI_API_KEY"   # name of the environment variable with the key
+LLM_TIMEOUT = 5.0                # s; the group waits in silence meanwhile
+LLM_CONTEXT_S = 180.0            # transcript seconds sent to the model
+TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 
 # ---- timing -----------------------------------------------------------------
 WARMUP_S = 180.0

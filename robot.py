@@ -235,6 +235,7 @@ class Robot:
         self.interrupted = False
         self.seats = {}                  # participant -> (x, y, z)
         self.gaze_target = None
+        self.on_said = None              # on_said(key, text, t0, t1, completed)
 
     # ---- speech -----------------------------------------------------------------
     def speak(self, key, **kw):
@@ -252,6 +253,8 @@ class Robot:
         finally:
             self.speaking = False
             self.tracker.robot_end()
+        if self.on_said:
+            self.on_said(key, text, self.speak_start, time.time(), not self.interrupted)
         return not self.interrupted
 
     def stop(self, reason):
