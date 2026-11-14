@@ -30,11 +30,16 @@ def to16k(audio, rate):
 
 class MicSegmenter:
     def __init__(self, device=None, on_segment=None, factor=3.0, end_silence=0.6,
-                 min_speech=0.3, max_seg=15.0, preroll=0.3, calib=2.0):
+                 min_speech=0.3, max_seg=15.0, preroll=0.3, calib=2.0,
+                 mute=None, on_voice=None):
+        """mute(): True while input must be ignored (e.g. the robot speaks);
+        recording mode ignores it. on_voice(now): called on every speech frame."""
         info = sd.query_devices(device, "input")
         self.rate = int(info["default_samplerate"])
         self.label = info["name"]
         self.on_segment = on_segment
+        self.mute = mute
+        self.on_voice = on_voice
         self.factor, self.end_silence, self.min_speech = factor, end_silence, min_speech
         self.max_seg, self.calib = max_seg, calib
         self.noise = None
@@ -116,7 +121,19 @@ class MicSegmenter:
             if self.rec is not None:
                 self.rec.append((x, voice))
                 return
+        if voice and self.mute and self.mute():
+            voice = False
+        if voice and self.on_voice:
+            self.on_voice(now)
         self._segment(x, voice, now)
+
+    def peek(self, seconds):
+        """Last `seconds` of the utterance in progress (16 kHz), or None."""
+        buf = self.buf
+        if buf is None or time.time() - self.seg_start < seconds:
+            return None
+        n = int(seconds / FRAME)
+        return to16k(np.concatenate(list(buf[-n:])), self.rate)
 
     def _segment(self, x, voice, now):
         if self.buf is None:

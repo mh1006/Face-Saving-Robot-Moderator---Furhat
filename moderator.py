@@ -1,14 +1,17 @@
 """
 DD2413 Lab 1 - multi-party face-saving moderator (Proposal Section 3).
 
-Sense : Furhat camera tracks the members (Realtime API); per-person voice
-        activity from local mics, extra laptops (mic_client.py) or simulation;
-        Furhat ASR.
+Sense : Furhat camera tracks the members (Realtime API); who speaks comes from
+        one mic per person (local mics / mic_client.py) or from one shared mic
+        plus voiceprints enrolled in robot-led introductions; speech
+        recognition by Furhat or locally (faster-whisper).
 Plan  : a member whose share is below THRESHOLD and the lowest in the group
         triggers policy B or C (cooldown, group silence first).
-Act   : greeting, gaze to the speaker, nods, B / C lines, barge-in stop.
+Act   : greeting, gaze to the speaker, nods after turns, B / C lines, barge-in stop.
 
     python moderator.py                      # real robot, mics from config.py
+    python moderator.py --voice voiceprint --asr local --shared-mic 1
+    python moderator.py --dry-run --voice voiceprint --asr local     # no robot
     python moderator.py --dry-run --sim-voice --window 40 --min-elapsed 20 --cooldown 20
     python moderator.py --list-devices
 """
@@ -38,6 +41,7 @@ Keys:  a/b/c policy     7/8/9 scenario     w warm-up   s start round   e end pha
        1/2/3 topic      j/k/l member       r mark C credit (member + topic)
        f say neutral fact (Furhat was addressed)       x stop robot speech
        m calibrate seats (all members in view)         h help   q quit
+       v (voiceprint mode) redo the introductions / voiceprint enrollment
 """
 MEMBER_KEYS = "jkl"
 
@@ -59,6 +63,7 @@ class Session:
         self.fact_idx = 0
         self.answer_requested = False
         self.worker = None
+        self.voiceprint = None           # VoiceprintSource in voiceprint mode
 
     # ---- logging --------------------------------------------------------------
     def log(self, event, detail=""):
@@ -84,11 +89,40 @@ class Session:
         self.pending_credit = None
         self.topic = None
         self.log("phase_start", phase)
-        if phase == "warmup":
+        if phase == "warmup" and self.voiceprint and not self.voiceprint.enrolled:
+            self.run_async(self.warmup_with_intros)
+        elif phase == "warmup":
             self.run_async(self.robot.speak, "warmup")
         else:
             self.run_async(self.robot.speak, "round_start",
                            intro=C.SCENARIOS[self.scenario]["intro"])
+
+    def warmup_with_intros(self):
+        self.enroll()
+        self.phase_start = time.time()   # the warm-up discussion gets its full length
+        self.log("warmup_discussion")
+        self.robot.speak("warmup")
+
+    def enroll(self):
+        """Robot-led introductions: Furhat looks at each seat in turn; that
+        member's speech becomes their voiceprint (name <-> seat <-> voice)."""
+        vp = self.voiceprint
+        self.log("enroll_start", ",".join(self.participants))
+        self.robot.attend_closest()
+        self.robot.speak("enroll_intro")
+        for name in self.participants:
+            self.robot.attend_participant(name)
+            self.log("enroll_turn", name)
+            self.robot.speak("enroll_ask")
+            speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more"))
+            vp.enroll(name, speech)
+        self.robot.attend_closest()
+        vp.enroll_robot(lambda: self.robot.speak("enroll_done"))
+        vp.report()
+        if C.SAVE_VOICEPRINTS:
+            vp.save()
+        if not vp.enrolled:
+            self.log("enroll_incomplete", "press v (idle) to redo the introductions")
 
     def end_phase(self, say=True):
         self.log("phase_end", f"{self.phase} after {time.time() - self.phase_start:.0f} s")
@@ -198,6 +232,13 @@ class Session:
             self.robot.stop("experimenter")
         elif k == "m":
             self.robot.calibrate_seats(self.participants)
+        elif k == "v":
+            if not self.voiceprint:
+                self.log("enroll_ignored", "not in voiceprint mode")
+            elif self.phase != "idle" or self.busy:
+                self.log("enroll_ignored", "only when idle (press e to end the phase first)")
+            else:
+                self.run_async(self.enroll)
         elif k == "h":
             print(HELP)
         elif k == "q":
@@ -207,6 +248,22 @@ class Session:
     def on_asr(self, text, t0, t1):
         who = self.tracker.dominant_speaker(t0, t1) or "?"
         self.log("asr", f"{who}: {text}")
+        self.check_addressed(text)
+
+    def on_utterance(self, label, t0, t1, text, ident):
+        """Voiceprint mode: one identified utterance (text if local ASR is on)."""
+        detail = f"{label} [{t1 - t0:.1f} s"
+        if ident["scores"]:
+            detail += f", score {ident['score']:.2f}, margin {ident['margin']:+.2f}"
+        if ident["reason"]:
+            detail += f", {ident['reason']}"
+        if ident["turns"]:
+            detail += ", turns " + "|".join(f"{a:.0f}-{b:.0f}s {l}" for a, b, l in ident["turns"])
+        self.log("utterance", detail + "]" + (f": {text}" if text else ""))
+        if text and self.phase != "idle":
+            self.check_addressed(text)
+
+    def check_addressed(self, text):
         if C.ANSWER_WHEN_ADDRESSED and any(w in text.lower() for w in C.WAKE_WORDS):
             self.answer_requested = True
 
@@ -262,7 +319,11 @@ def parse_args():
     ap.add_argument("--min-elapsed", type=float)
     ap.add_argument("--cooldown", type=float)
     ap.add_argument("--threshold", type=float)
-    ap.add_argument("--no-asr", action="store_true")
+    ap.add_argument("--voice", choices=["per_mic", "voiceprint"], default=C.VOICE_MODE)
+    ap.add_argument("--shared-mic", help="voiceprint mode: input device index or name substring")
+    ap.add_argument("--profiles", help="voiceprint mode: load saved voiceprints, skip introductions")
+    ap.add_argument("--asr", choices=["furhat", "local", "none"], default=C.ASR_BACKEND)
+    ap.add_argument("--no-asr", action="store_true", help="same as --asr none")
     ap.add_argument("--list-devices", action="store_true")
     return ap.parse_args()
 
@@ -277,6 +338,15 @@ def main():
         if getattr(args, opt) is not None:
             setattr(C, opt.upper(), getattr(args, opt))
     participants = args.names.split(",") if args.names else list(C.PARTICIPANTS)
+    if args.shared_mic is not None:
+        C.SHARED_MIC = int(args.shared_mic) if args.shared_mic.isdigit() else args.shared_mic
+    asr_backend = "none" if args.no_asr else args.asr
+    if asr_backend == "local" and args.voice != "voiceprint":
+        print("Local ASR runs on the shared-mic utterances: use it with --voice voiceprint.")
+        asr_backend = "none"
+    if args.voice == "voiceprint" and C.BARGE_IN:
+        print("Barge-in is off in voiceprint mode (the shared mic also hears the robot).")
+        C.BARGE_IN = False
     keyboard = KeyboardReader()
     keyboard.start()
     atexit.register(keyboard.restore)
@@ -305,14 +375,29 @@ def main():
                      "Is it enabled in the web interface settings?")
     robot = Robot(furhat, tracker, session.log)
     session.robot = robot
-    session.log("config", f"participants={participants} window={C.WINDOW} "
-                          f"min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
+    session.log("config", f"participants={participants} voice={args.voice} asr={asr_backend} "
+                          f"window={C.WINDOW} min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
                           f"threshold={C.THRESHOLD} mute={C.MUTE_WHILE_ROBOT_SPEAKS} "
                           f"barge_in={C.BARGE_IN}")
 
     # ---- sense: voice sources ----
     mics = []
-    if args.sim_voice:
+    vp = None
+    if args.voice == "voiceprint":
+        from voiceprint_source import VoiceprintSource
+        vp = VoiceprintSource(participants, tracker, session.log, session.on_utterance,
+                              local_asr=asr_backend == "local")
+        session.voiceprint = vp
+        if args.profiles:
+            vp.load(args.profiles)
+        print(f"Stay quiet for {C.CALIBRATION_S:.0f} s...")
+        vp.start()
+        while not vp.mic.calibrated:
+            time.sleep(0.1)
+        session.log("shared_mic_noise", f"{vp.mic.noise:.4f}")
+        if not vp.enrolled:
+            print("No voiceprints yet: the introductions run at the start of the warm-up (key w).")
+    elif args.sim_voice:
         SimSource(participants, tracker.push, tracker, C.SIM_WEIGHTS).start()
     else:
         for p, dev in C.LOCAL_MICS.items():
@@ -331,7 +416,7 @@ def main():
         while not all(m.calibrated for m in mics):
             time.sleep(0.1)
 
-    if C.USE_FURHAT_ASR and not args.no_asr and not args.dry_run:
+    if asr_backend == "furhat" and not args.dry_run:
         FurhatAsr(furhat, tracker, session.on_asr, lambda: session.phase != "idle").start()
 
     # ---- engage ----
@@ -353,6 +438,7 @@ def main():
     last_seen = time.time()
     present = True
     last_look = last_status = last_nod = 0.0
+    turn_start, turn_last = None, 0.0
 
     try:
         while True:
@@ -379,14 +465,23 @@ def main():
                     present = False
                     session.log("users_left")
 
-            # gaze follows the current speaker; nods (same in all policies)
+            # gaze follows the current speaker (same in all policies)
             speaking = tracker.speaking_now(now)
             if not session.busy and not robot.speaking and C.GAZE_FOLLOWS_SPEAKER \
                     and len(speaking) == 1 and speaking[0] != robot.gaze_target:
                 robot.attend_participant(speaking[0])
-            if speaking and now - last_nod > C.NOD_EVERY and not robot.speaking:
-                last_nod = now
-                threading.Thread(target=robot.nod, daemon=True).start()
+
+            # nod shortly after a member ends a turn (same in all policies)
+            if robot.speaking or session.busy:
+                turn_start = None
+            elif now - tracker.last_any_speech() < 0.2:
+                turn_start = turn_start or now
+                turn_last = now
+            elif turn_start is not None and now - turn_last >= C.NOD_AFTER:
+                if turn_last - turn_start >= C.NOD_MIN_TALK and now - last_nod > C.NOD_EVERY:
+                    last_nod = now
+                    threading.Thread(target=robot.nod, daemon=True).start()
+                turn_start = None
 
             # barge-in
             if C.BARGE_IN and robot.speaking and now - robot.speak_start > C.BARGE_IN_GRACE:
@@ -451,6 +546,8 @@ def main():
         furhat.close()
         for m in mics:
             m.stop()
+        if vp:
+            vp.stop()
         session.log("end")
         print("Log saved to", logfile)
 

@@ -34,6 +34,8 @@ class SpeechTracker:
         self.robot_since = 0.0
         self.robot_speech = []                               # (start, end)
         self.unknown = set()
+        self.last_voice_any = 0.0                            # speech by anyone (shared mic)
+        self.live_within = 0.3                               # s, for speaking_now()
 
     # ---- input ------------------------------------------------------------
     def push(self, speaker, snr, dur=C.FRAME):
@@ -62,6 +64,25 @@ class SpeechTracker:
                 self.last_speech[speaker] = now
             while q and q[0][0] < now - C.WINDOW - 10:
                 q.popleft()
+
+    def mark_voice(self, now=None):
+        """Someone (not yet identified) is speaking."""
+        self.last_voice_any = now or time.time()
+
+    def note_live(self, speaker, now=None):
+        """Early guess of who is speaking right now (before the utterance ends)."""
+        if speaker in self.last_speech:
+            self.last_speech[speaker] = max(self.last_speech[speaker], now or time.time())
+
+    def add_speech(self, speaker, t0, t1):
+        """Credit an identified stretch of speech to a speaker after the fact."""
+        if speaker not in self.frames or t1 <= t0:
+            return
+        with self.lock:
+            q = self.frames[speaker]
+            for t in np.arange(t0, t1, C.FRAME):
+                q.append((float(t), C.FRAME, True))
+            self.last_speech[speaker] = max(self.last_speech[speaker], t1)
 
     def robot_begin(self):
         with self.lock:
@@ -96,11 +117,12 @@ class SpeechTracker:
             return {s: None for s in self.speakers}
         return {s: self.speech_time(s, start, now) / denom for s in self.speakers}
 
-    def speaking_now(self, now, within=0.3):
+    def speaking_now(self, now, within=None):
+        within = self.live_within if within is None else within
         return [s for s in self.speakers if now - self.last_speech[s] < within]
 
     def last_any_speech(self):
-        return max(self.last_speech.values(), default=0.0)
+        return max(max(self.last_speech.values(), default=0.0), self.last_voice_any)
 
     def dominant_speaker(self, t0, t1):
         times = {s: self.speech_time(s, t0, t1) for s in self.speakers}

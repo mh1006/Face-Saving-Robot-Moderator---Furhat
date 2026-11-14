@@ -20,7 +20,25 @@ SEAT_SORT_DESCENDING = False     # flip if calibration assigns names mirrored
 SEAT_MAX_DIST = 0.45             # a face within this distance (m) of a seat belongs to it
 SEAT_WAIT_S = 10.0               # at start, wait this long for all members to be in view
 
-# ---- voice activity sources -------------------------------------------------
+# ---- who is speaking --------------------------------------------------------
+#   "per_mic"   : one microphone per person (LOCAL_MICS here, mic_client.py on other laptops)
+#   "voiceprint": one shared microphone; speakers told apart by voiceprints
+#                 enrolled at the start of the warm-up (robot-led introductions)
+VOICE_MODE = "per_mic"
+
+# ---- voiceprint mode --------------------------------------------------------
+SHARED_MIC = None                # device index / name substring; None = default input
+ENROLL_SECONDS = 20.0            # speech per person for the voiceprint
+ENROLL_MIN = 8.0                 # below this the robot asks for a bit more
+ENROLL_MAX = 45.0                # stop recording a person after this, s
+ROBOT_LABEL = "Furhat"           # the robot's own voice is enrolled under this label
+SPK_MIN_SCORE = 0.30             # cosine similarity needed to accept a speaker
+SPK_MIN_MARGIN = 0.08            # best must beat the second best by this
+SAVE_VOICEPRINTS = False         # biometric data: off unless needed
+SEGMENT_END_SILENCE = 0.6        # s of silence that ends an utterance
+GAZE_LIVE_WINDOW = 1.5           # s of ongoing speech used to guess who talks (for gaze)
+
+# ---- per_mic mode: voice activity sources -----------------------------------
 # Local microphones on this laptop: participant -> sounddevice device
 # (index, name substring, or None for the default input). Run
 # `python moderator.py --list-devices` to see the devices.
@@ -49,8 +67,13 @@ BARGE_IN = False                 # stop robot speech when someone starts speakin
 BARGE_IN_GRACE = 0.3             # s after robot starts speaking before barge-in counts
 BARGE_IN_MIN_SPEECH = 0.15       # s of speech needed to count as barge-in
 
-# ---- speech recognition (Furhat built-in listen) ----------------------------
-USE_FURHAT_ASR = True
+# ---- speech recognition -----------------------------------------------------
+#   "furhat": Furhat's built-in (cloud) recognizer, robot microphone
+#   "local" : faster-whisper on this laptop, on the voiceprint-mode utterances
+#   "none"
+ASR_BACKEND = "furhat"
+LOCAL_ASR_MODEL = "large-v3-turbo"
+LOCAL_ASR_CPU = False            # True on laptops without an NVIDIA GPU (use a small model)
 ANSWER_WHEN_ADDRESSED = True     # policy A rule; applied in all policies
 WAKE_WORDS = ["furhat", "fur hat", "for hat", "robot"]
 
@@ -70,8 +93,12 @@ CREDIT_EXPIRES = 20.0            # a marked C credit is dropped after this, s (p
 CREDIT_ASAP = False              # True: say a marked credit at the next silence,
                                  # False: only when a low-share trigger fires
 USER_GONE_AFTER = 3.0
-NOD_EVERY = 8.0
 GAZE_FOLLOWS_SPEAKER = True      # same in all policies
+# Nods (same in all policies): after a member finishes a turn of at least
+# NOD_MIN_TALK s, Furhat nods NOD_AFTER s later, at most every NOD_EVERY s.
+NOD_MIN_TALK = 2.0
+NOD_AFTER = 0.4
+NOD_EVERY = 6.0
 
 # ---- scenarios (hidden-profile tasks) ----------------------------------------
 # Topics feed the experimenter panel (keys 1/2/3); neutral facts are what
@@ -118,6 +145,13 @@ LINES = {
     "C_credit": "I heard {name} raise a point about {topic}. How do the others see that?",
     "answer": "{fact}",
     "bye": "Thank you, goodbye.",
+    # voiceprint enrollment; the robot only looks at each member, it does not name them
+    "enroll_intro": "Before we start, let's do a short round of introductions. "
+                    "I will look at each of you in turn.",
+    "enroll_ask": "Could you tell us a little about yourself?",
+    "enroll_more": "Thank you. Could you tell us a bit more, for example what you like to do?",
+    "enroll_done": "Thank you, it is nice to meet you all. I am looking forward to "
+                   "our discussions today, and I may join in from time to time.",
 }
 
 # ---- simulated voices (--sim-voice), for testing without people -------------
