@@ -48,6 +48,35 @@ the chosen security level requires a key on the local network, put it in
     # find microphone device indices
     python moderator.py --list-devices
 
+### Policy C with a chat model (lab 1)
+
+With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
+
+* every `C_LLM_INTERVAL` s (15) during a round in policy C, the round's
+  transcript goes to the chat model in the background (skipped if nothing new
+  was recognized); the model fills the slots of `C_TEMPLATES` and returns JSON;
+  the program checks each slot (participant name who actually spoke, word
+  limits) and builds the sentences;
+* `C_GAP` s (15) after Furhat last finished speaking, at the first
+  `SILENCE_BEFORE` s (1) of group silence, Furhat says one candidate picked
+  uniformly at random; with no candidate it says the group invite;
+* answers to the wake word are not delayed by `C_GAP`; policy A says nothing
+  else, policy B is unchanged.
+
+The default model is Groq's free tier (`llama-3.3-70b-versatile`). Create a key
+at console.groq.com (API Keys > Create API Key) and put it in an environment
+variable, not in the code:
+
+    # Windows PowerShell (open a new terminal afterwards)
+    setx GROQ_API_KEY "gsk_..."
+    # Linux / macOS
+    export GROQ_API_KEY="gsk_..."
+
+Every request (prompt, raw reply, accepted and rejected candidates, latency,
+errors) is written to `logs/llm_<session>.jsonl`; the session CSV has the
+`llm_*` and `C_say` events. The transcript is sent to an external service:
+tell participants, or use a local model (Ollama URL in `config.py`).
+
 At start-up the moderator waits up to `SEAT_WAIT_S` for all members to be in
 view and maps faces to names (left to right as seen from the robot, order of
 `--names`). Press `m` to redo this later. Press `h` for all keys.

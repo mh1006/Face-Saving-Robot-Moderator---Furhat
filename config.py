@@ -84,13 +84,43 @@ ANSWER_MAX_WAIT = 6.0            # s; answer even if speech is still being trans
 #   "llm"  : ask a chat model (any OpenAI-compatible endpoint, e.g. OpenAI or a
 #            local Ollama); falls back to the facts on error or timeout
 RESPONDER = "facts"
-LLM_URL = "https://api.openai.com/v1/chat/completions"
+# Chat model, any OpenAI-compatible endpoint. Default: Groq free tier.
+#   Groq:         "https://api.groq.com/openai/v1/chat/completions"
+#   OpenAI:       "https://api.openai.com/v1/chat/completions"
 #   local Ollama: "http://localhost:11434/v1/chat/completions"
-LLM_MODEL = "gpt-4o-mini"
-LLM_API_KEY_ENV = "OPENAI_API_KEY"   # name of the environment variable with the key
+# The key is read from the environment variable named below, never from this
+# file. Windows (PowerShell): setx GROQ_API_KEY "gsk_..." and open a new terminal.
+LLM_URL = "https://api.groq.com/openai/v1/chat/completions"
+LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_API_KEY_ENV = "GROQ_API_KEY"     # name of the environment variable with the key
 LLM_TIMEOUT = 5.0                # s; the group waits in silence meanwhile
 LLM_CONTEXT_S = 180.0            # transcript seconds sent to the model
 TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
+
+# ---- policy C with the chat model (lab 1) -------------------------------------
+#   "llm"   : every C_LLM_INTERVAL s the model fills the C_TEMPLATES from the
+#             transcript; after C_GAP s since Furhat last spoke, at the first
+#             SILENCE_BEFORE s of group silence Furhat says one candidate,
+#             picked uniformly at random. No speaking-share trigger.
+#   "rules" : the original C (low-share trigger, experimenter-marked credit)
+C_MODE = "llm"
+C_LLM_INTERVAL = 15.0            # s between requests to the model
+C_GAP = 15.0                     # s after Furhat's last speech before C may speak again
+C_CANDIDATE_MAX_AGE = 30.0       # s; older candidates are dropped
+C_LLM_TIMEOUT = 8.0              # s; runs in the background, nobody waits for it
+C_LLM_MAX_TOKENS = 400
+C_LLM_TEMPERATURE = 0.4
+C_MAX_TOPIC_WORDS = 6            # longer slot fillers are rejected
+C_MAX_POINT_WORDS = 14
+C_MAX_TOPICS = 4                 # template 2 lists at most this many topics
+LLM_LOG_DIR = "logs"             # llm_<session>.jsonl: every prompt, raw reply, parsed result
+# Template ids are what the model returns; {slots} are filled by the program
+# from the model's JSON, so the wording below is exactly what Furhat says.
+C_TEMPLATES = {
+    1: "I heard {name} raise a point about {topic}. How do the others see that?",
+    2: "So far, we have discussed {topics}. The question is, does anyone else have any other points?",
+    3: "{name}, about the point you mentioned that {point}, is this a big or small problem?",
+}
 
 # ---- timing -----------------------------------------------------------------
 WARMUP_S = 180.0
@@ -101,7 +131,7 @@ MIN_DENOM = 20.0                 # no share if (window - robot speech) < this, s
 THRESHOLD = 0.20                 # trigger when a member's share is below this
 REQUIRE_LOWEST = True            # ... and strictly the lowest in the group
 COOLDOWN = 60.0                  # min time between interventions, s (proposed)
-SILENCE_BEFORE = 1.5             # group silence required before intervening, s (proposed)
+SILENCE_BEFORE = 1.0             # group silence (nobody speaking) required before intervening, s
 B_WAIT = 8.0
 C_PAUSE = 4.0
 CREDIT_EXPIRES = 20.0            # a marked C credit is dropped after this, s (proposed)
@@ -158,6 +188,7 @@ LINES = {
     "B_plain": "{name}, what do you think?",
     "C_invite": "I would like to hear any other angles, take your time.",
     "C_credit": "I heard {name} raise a point about {topic}. How do the others see that?",
+    "C_llm": "{text}",           # a filled C_TEMPLATES sentence (C_MODE = "llm")
     "answer": "{fact}",
     "bye": "Thank you, goodbye.",
     # voiceprint enrollment; the robot only looks at each member, it does not name them

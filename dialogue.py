@@ -7,17 +7,45 @@ Responder  : turns a Context (transcript, shares, scenario, ...) into one line
              for Furhat. Add a new behavior by subclassing Responder and
              registering it in make_responder(); the moderator only calls
              reply(ctx) and speaks the result.
+CandidateGenerator : policy C with a chat model (config.C_MODE = "llm"): the
+             model fills the slots of config.C_TEMPLATES from the transcript;
+             the program checks every slot and builds the sentences.
 """
 
 import csv
 import json
 import os
+import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
 import config as C
+
+
+def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
+         temperature=0.3, max_tokens=80, json_mode=False):
+    """One request to an OpenAI-compatible chat endpoint; returns the reply text.
+    With json_mode the endpoint is asked for a JSON object; if it rejects that
+    option (HTTP 400) the request is repeated once without it."""
+    payload = {"model": model, "messages": messages,
+               "temperature": temperature, "max_tokens": max_tokens}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)["choices"][0]["message"]["content"].strip()
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")[:500]
+        if json_mode and e.code == 400:
+            return chat(messages, url, model, key, timeout, temperature, max_tokens, False)
+        raise RuntimeError(f"HTTP {e.code}: {body}") from None
 
 
 @dataclass
@@ -121,11 +149,10 @@ class LlmResponder(Responder):
 
     def messages(self, ctx):
         sc = ctx.scenario
-        shares = ", ".join(f"{p} {'n/a' if s is None else f'{s:.0%}'}"
-                           for p, s in ctx.shares.items())
+        # Speaking shares are not sent: the answer rule runs in every policy and
+        # must not tell anyone that they have been quiet.
         situation = (f"Task: {sc['intro']}\nNeutral facts: {' '.join(sc['facts'])}\n"
-                     f"Participants: {', '.join(ctx.participants)}. "
-                     f"Speaking shares so far: {shares}.")
+                     f"Participants: {', '.join(ctx.participants)}.")
         talk = Transcript.format(ctx.history) or "(nothing recognized yet)"
         ask = (f"{ctx.addressed_by or 'Someone'} said to you: \"{ctx.addressed_text}\""
                if ctx.addressed_text else "You were asked to say something.")
@@ -134,14 +161,8 @@ class LlmResponder(Responder):
                                             "What do you say?"}]
 
     def complete(self, messages):
-        body = json.dumps({"model": self.model, "messages": messages,
-                           "temperature": 0.3, "max_tokens": 80}).encode()
-        headers = {"Content-Type": "application/json"}
-        if self.key:
-            headers["Authorization"] = f"Bearer {self.key}"
-        req = urllib.request.Request(self.url, data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.load(r)["choices"][0]["message"]["content"].strip()
+        return chat(messages, self.url, self.model, self.key, self.timeout,
+                    temperature=0.3, max_tokens=80)
 
     def reply(self, ctx):
         try:
@@ -155,3 +176,195 @@ class LlmResponder(Responder):
 
 def make_responder(name=C.RESPONDER):
     return {"facts": FactResponder, "llm": LlmResponder}[name]()
+
+
+# ---- policy C with a chat model ------------------------------------------------
+
+@dataclass
+class Candidate:
+    text: str             # exactly what Furhat will say
+    template: str         # "1", "2", "3", or "fallback"
+    slots: dict
+    created: float        # when the model's reply arrived
+    batch: int = 0
+
+
+def _clean(value, max_words):
+    """Normalize one slot filler; return (text, None) or (None, reason)."""
+    if not isinstance(value, str):
+        return None, f"not a string: {value!r}"
+    text = " ".join(value.split()).strip().strip("\"'").strip()
+    text = text.rstrip(".?!,;:").strip()
+    if re.match(r"(?i)^that\s+", text):
+        text = text[5:].strip()
+    if not text:
+        return None, "empty"
+    if "{" in text or "}" in text or "[" in text or "]" in text:
+        return None, f"placeholder left in '{text}'"
+    if len(text.split()) > max_words:
+        return None, f"too long ({len(text.split())} words > {max_words}): '{text}'"
+    return text, None
+
+
+def _join(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+class CandidateGenerator:
+    """Asks the chat model to fill config.C_TEMPLATES and turns its JSON reply
+    into checked Candidates. Every request (prompt, raw reply, parsed and
+    rejected items, latency, error) is appended to a JSONL file."""
+
+    SYSTEM = (
+        "You help Furhat, a social robot, moderate a small group that discusses a "
+        "decision task. Fill in sentence templates using ONLY things the participants "
+        "actually said in the transcript. Reply with a JSON object and nothing else.\n\n"
+        "Templates (the program inserts your slot values):\n"
+        + "".join(f"  {k}: \"{v}\"\n" for k, v in C.C_TEMPLATES.items()) + "\n"
+        "Slot rules:\n"
+        "- name: exactly one of the participant names given, and it must be the person "
+        "who said that point. Never use the speaker '?' (unknown) or Furhat.\n"
+        "- topic: a short noun phrase of 1-6 words, e.g. \"the price\".\n"
+        "- topics: a list of 2-4 short noun phrases (1-6 words each) for what the group "
+        "has discussed so far.\n"
+        "- point: a short clause of at most 14 words restating that person's concern in "
+        "the third person, without a leading 'that', e.g. \"the boat trip may be too "
+        "expensive\".\n"
+        "- Prefer recent points. Do not invent points, opinions or facts. Skip a template "
+        "if the transcript does not support it, but return at least one candidate; "
+        "template 2 is almost always possible. You may return several candidates for "
+        "the same template.\n\n"
+        "Format: {\"candidates\": [{\"template\": 1, \"name\": \"Alex\", \"topic\": "
+        "\"the price\"}, {\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
+        "{\"template\": 3, \"name\": \"Sam\", \"point\": \"the escape room is too far "
+        "away\"}]}"
+    )
+
+    def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
+                 key_env=C.LLM_API_KEY_ENV, timeout=C.C_LLM_TIMEOUT):
+        self.log = log
+        self.url, self.model, self.timeout = url, model, timeout
+        self.key_env = key_env
+        self.key = os.environ.get(key_env, "")
+        self.path = jsonl_path
+        self.file_lock = threading.Lock()
+        self.batches = 0
+        if self.path:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+
+    def messages(self, participants, scenario, history, now):
+        lines = []
+        for u in history:
+            if not u.text:
+                continue
+            who = C.ROBOT_LABEL if u.robot else u.speaker
+            lines.append(f"[{u.t1 - now:+.0f}s] {who}: {u.text}")
+        user = (f"Task given to the group: {scenario['intro']}\n"
+                f"Participants: {', '.join(participants)}\n\n"
+                "Transcript (seconds relative to now; speaker '?' = not identified):\n"
+                + "\n".join(lines) + "\n\nReturn the JSON object now.")
+        return [{"role": "system", "content": self.SYSTEM},
+                {"role": "user", "content": user}]
+
+    def parse(self, raw, participants, spoke):
+        """raw reply -> (candidates, rejected). `spoke` = names with at least one
+        utterance in the transcript that was sent; only they may be named."""
+        names = {p.lower(): p for p in participants}
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            m = re.search(r"\{.*\}", raw, re.S)
+            if not m:
+                return [], [{"item": raw[:200], "reason": "no JSON object in reply"}]
+            try:
+                data = json.loads(m.group(0))
+            except ValueError as e:
+                return [], [{"item": raw[:200], "reason": f"bad JSON: {e}"}]
+        items = data.get("candidates", []) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            return [], [{"item": str(items)[:200], "reason": "'candidates' is not a list"}]
+
+        now = time.time()
+        out, rejected, seen = [], [], set()
+        for item in items:
+            text, slots, why = self._build(item, names, spoke)
+            if why:
+                rejected.append({"item": item, "reason": why})
+            elif text.lower() in seen:
+                rejected.append({"item": item, "reason": "duplicate"})
+            else:
+                seen.add(text.lower())
+                out.append(Candidate(text, str(item["template"]), slots, now, self.batches))
+        return out, rejected
+
+    def _build(self, item, names, spoke):
+        """One JSON item -> (text, slots, None) or (None, None, reason)."""
+        if not isinstance(item, dict):
+            return None, None, "item is not an object"
+        try:
+            tid = int(item.get("template"))
+        except (TypeError, ValueError):
+            return None, None, f"bad template id {item.get('template')!r}"
+        if tid not in C.C_TEMPLATES:
+            return None, None, f"unknown template {tid}"
+        slots = {}
+        if tid in (1, 3):
+            name = names.get(str(item.get("name", "")).strip().lower())
+            if not name:
+                return None, None, f"name {item.get('name')!r} is not a participant"
+            if name not in spoke:
+                return None, None, f"{name} said nothing in the transcript sent"
+            slots["name"] = name
+        if tid == 1:
+            slots["topic"], why = _clean(item.get("topic"), C.C_MAX_TOPIC_WORDS)
+            if why:
+                return None, None, f"topic {why}"
+        elif tid == 3:
+            slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
+            if why:
+                return None, None, f"point {why}"
+        elif tid == 2:
+            raw_topics = item.get("topics")
+            if isinstance(raw_topics, str):
+                raw_topics = [raw_topics]
+            if not isinstance(raw_topics, list) or not raw_topics:
+                return None, None, "topics missing"
+            topics = []
+            for t in raw_topics:
+                t, why = _clean(t, C.C_MAX_TOPIC_WORDS)
+                if why:
+                    return None, None, f"topics {why}"
+                if t.lower() not in (x.lower() for x in topics):
+                    topics.append(t)
+            topics = topics[:C.C_MAX_TOPICS]
+            slots["topics"] = _join(topics)
+        return C.C_TEMPLATES[tid].format(**slots), slots, None
+
+    def generate(self, participants, scenario, history, phase="", policy=""):
+        """Blocking. Returns (candidates, info); info is what was logged."""
+        self.batches += 1
+        now = time.time()
+        msgs = self.messages(participants, scenario, history, now)
+        spoke = {u.speaker for u in history if not u.robot and u.text}
+        info = {"t": round(now, 3), "batch": self.batches, "phase": phase, "policy": policy,
+                "model": self.model, "url": self.url, "messages": msgs, "raw": None,
+                "candidates": [], "rejected": [], "error": None, "latency_s": None}
+        cands = []
+        if not self.key and "localhost" not in self.url and "127.0.0.1" not in self.url:
+            info["error"] = f"no API key: set the environment variable {self.key_env}"
+        else:
+            try:
+                raw = chat(msgs, self.url, self.model, self.key, self.timeout,
+                           temperature=C.C_LLM_TEMPERATURE, max_tokens=C.C_LLM_MAX_TOKENS,
+                           json_mode=True)
+                info["raw"] = raw
+                cands, info["rejected"] = self.parse(raw, participants, spoke)
+            except Exception as e:
+                info["error"] = f"{type(e).__name__}: {e}"
+        info["latency_s"] = round(time.time() - now, 3)
+        info["candidates"] = [{"template": c.template, "text": c.text, "slots": c.slots}
+                              for c in cands]
+        if self.path:
+            with self.file_lock, open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(info, ensure_ascii=False) + "\n")
+        return cands, info
