@@ -58,21 +58,26 @@ class VoiceprintSource:
 
     # ---- enrollment -------------------------------------------------------------
     def record_turn(self, ask_more):
-        """Record one member's introduction. ask_more() is called (once) if they
-        stop early; recording pauses meanwhile. Returns 16 kHz speech."""
+        """Record one member's introduction until they pause naturally.
+        ask_more() is called (once) if they stop early; recording pauses
+        meanwhile. Returns 16 kHz speech."""
         chunks, asked = [], False
+        start = time.time()
         self.mic.start_recording()
         while True:
             time.sleep(0.2)
-            total, voiced, tail = self.mic.recording_stats()
+            _, voiced, tail = self.mic.recording_stats()
             got = voiced + sum(len(c) for c in chunks) / SR
-            if got >= C.ENROLL_SECONDS and tail >= 1.5:
+            elapsed = time.time() - start
+            if got >= C.ENROLL_SECONDS and tail >= C.ENROLL_END_PAUSE:
                 break
-            if total >= C.ENROLL_MAX:
+            if got >= C.ENROLL_MIN and tail >= C.ENROLL_END_PAUSE + 1.0:
                 break
-            if tail >= 3.0 and got >= C.ENROLL_MIN:
+            if elapsed >= C.ENROLL_MAX and (tail >= 0.6 or elapsed >= C.ENROLL_MAX + 15):
                 break
-            if tail >= 4.0 and not asked:
+            if asked and got < C.ENROLL_MIN and tail >= C.ENROLL_ASK_PAUSE + 4.0:
+                break
+            if tail >= C.ENROLL_ASK_PAUSE and got < C.ENROLL_MIN and not asked:
                 asked = True
                 chunks.append(self.mic.stop_recording()[1])
                 ask_more()

@@ -136,8 +136,8 @@ class Session:
         for name in self.participants:
             self.robot.attend_participant(name)
             self.log("enroll_turn", name)
-            self.robot.speak("enroll_ask")
-            speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more"))
+            self.robot.speak("enroll_ask", name=name)
+            speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more", name=name))
             vp.enroll(name, speech)
         self.robot.attend_closest()
         vp.enroll_robot(lambda: self.robot.speak("enroll_done"))

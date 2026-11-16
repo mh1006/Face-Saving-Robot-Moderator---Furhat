@@ -28,9 +28,16 @@ VOICE_MODE = "per_mic"
 
 # ---- voiceprint mode --------------------------------------------------------
 SHARED_MIC = None                # device index / name substring; None = default input
-ENROLL_SECONDS = 20.0            # speech per person for the voiceprint
-ENROLL_MIN = 8.0                 # below this the robot asks for a bit more
-ENROLL_MAX = 45.0                # stop recording a person after this, s
+# A member's turn ends at a natural pause, never mid-sentence:
+#   >= ENROLL_SECONDS of speech and a pause of ENROLL_END_PAUSE, or
+#   >= ENROLL_MIN of speech and a pause of ENROLL_END_PAUSE + 1 s;
+#   less than ENROLL_MIN and a pause of ENROLL_ASK_PAUSE: the robot asks for more.
+#   After ENROLL_MAX s the next short pause ends the turn (hard stop 15 s later).
+ENROLL_SECONDS = 10.0   # 每人大约 12–15 秒就结束
+ENROLL_MIN = 2        # 说得少于 6 秒才追问
+ENROLL_MAX = 25.0
+ENROLL_END_PAUSE = 2.0           # s of silence that means "I am done"
+ENROLL_ASK_PAUSE = 4.0           # s of silence before asking for more
 ROBOT_LABEL = "Furhat"           # the robot's own voice is enrolled under this label
 SPK_MIN_SCORE = 0.30             # cosine similarity needed to accept a speaker
 SPK_MIN_MARGIN = 0.08            # best must beat the second best by this
@@ -88,8 +95,8 @@ RESPONDER = "facts"
 #   Groq:         "https://api.groq.com/openai/v1/chat/completions"
 #   OpenAI:       "https://api.openai.com/v1/chat/completions"
 #   local Ollama: "http://localhost:11434/v1/chat/completions"
-# The key is read from the environment variable named below, never from this
-# file. Windows (PowerShell): setx GROQ_API_KEY "gsk_..." and open a new terminal.
+# The key goes in api_keys.py (LLM_API_KEY = "gsk_..."), which git ignores; never
+# put it in this file. If that is empty, the environment variable below is used.
 LLM_URL = "https://api.groq.com/openai/v1/chat/completions"
 LLM_MODEL = "llama-3.3-70b-versatile"
 LLM_API_KEY_ENV = "GROQ_API_KEY"     # name of the environment variable with the key
@@ -191,11 +198,11 @@ LINES = {
     "C_llm": "{text}",           # a filled C_TEMPLATES sentence (C_MODE = "llm")
     "answer": "{fact}",
     "bye": "Thank you, goodbye.",
-    # voiceprint enrollment; the robot only looks at each member, it does not name them
+    # voiceprint enrollment; the robot looks at each member and calls them by name
     "enroll_intro": "Before we start, let's do a short round of introductions. "
                     "I will look at each of you in turn.",
-    "enroll_ask": "Could you tell us a little about yourself?",
-    "enroll_more": "Thank you. Could you tell us a bit more, for example what you like to do?",
+    "enroll_ask": "{name}, could you tell us a little about yourself?",
+    "enroll_more": "Thank you, {name}. Could you tell us a bit more, for example what you like to do?",
     "enroll_done": "Thank you, it is nice to meet you all. I am looking forward to "
                    "our discussions today, and I may join in from time to time.",
 }

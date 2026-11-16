@@ -25,6 +25,15 @@ from dataclasses import dataclass, field
 import config as C
 
 
+def api_key(key_env=C.LLM_API_KEY_ENV):
+    """Key from api_keys.py (git-ignored), else from the environment."""
+    try:
+        from api_keys import LLM_API_KEY
+    except ImportError:
+        LLM_API_KEY = ""
+    return LLM_API_KEY.strip() or os.environ.get(key_env, "")
+
+
 def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
          temperature=0.3, max_tokens=80, json_mode=False):
     """One request to an OpenAI-compatible chat endpoint; returns the reply text.
@@ -143,7 +152,7 @@ class LlmResponder(Responder):
     def __init__(self, url=C.LLM_URL, model=C.LLM_MODEL, key_env=C.LLM_API_KEY_ENV,
                  timeout=C.LLM_TIMEOUT):
         self.url, self.model, self.timeout = url, model, timeout
-        self.key = os.environ.get(key_env, "")
+        self.key = api_key(key_env)
         self.fallback = FactResponder()
         self.last_error = ""
 
@@ -245,7 +254,7 @@ class CandidateGenerator:
         self.log = log
         self.url, self.model, self.timeout = url, model, timeout
         self.key_env = key_env
-        self.key = os.environ.get(key_env, "")
+        self.key = api_key(key_env)
         self.path = jsonl_path
         self.file_lock = threading.Lock()
         self.batches = 0
@@ -351,7 +360,7 @@ class CandidateGenerator:
                 "candidates": [], "rejected": [], "error": None, "latency_s": None}
         cands = []
         if not self.key and "localhost" not in self.url and "127.0.0.1" not in self.url:
-            info["error"] = f"no API key: set the environment variable {self.key_env}"
+            info["error"] = f"no API key: put it in api_keys.py (or set {self.key_env})"
         else:
             try:
                 raw = chat(msgs, self.url, self.model, self.key, self.timeout,
