@@ -98,7 +98,7 @@ RESPONDER = "facts"
 # The key goes in api_keys.py (LLM_API_KEY = "gsk_..."), which git ignores; never
 # put it in this file. If that is empty, the environment variable below is used.
 LLM_URL = "https://api.groq.com/openai/v1/chat/completions"
-LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_MODEL = "openai/gpt-oss-120b"   # Groq retired llama-3.3-70b; python llm_test.py lists models
 LLM_API_KEY_ENV = "GROQ_API_KEY"     # name of the environment variable with the key
 LLM_TIMEOUT = 5.0                # s; the group waits in silence meanwhile
 LLM_CONTEXT_S = 180.0            # transcript seconds sent to the model

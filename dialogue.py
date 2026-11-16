@@ -34,6 +34,10 @@ def api_key(key_env=C.LLM_API_KEY_ENV):
     return LLM_API_KEY.strip() or os.environ.get(key_env, "")
 
 
+USER_AGENT = "furhat-moderator/1.0 (python)"
+REASONING_TOKENS = 400
+
+
 def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
          temperature=0.3, max_tokens=80, json_mode=False):
     """One request to an OpenAI-compatible chat endpoint; returns the reply text.
@@ -41,9 +45,14 @@ def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEO
     option (HTTP 400) the request is repeated once without it."""
     payload = {"model": model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
+    if "gpt-oss" in model:
+        # reasoning model: its hidden reasoning also counts against max_tokens
+        payload["reasoning_effort"] = "low"
+        payload["max_tokens"] = max_tokens + REASONING_TOKENS
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    headers = {"Content-Type": "application/json"}
+    # Cloudflare in front of Groq rejects urllib's default User-Agent (HTTP 403, code 1010)
+    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)

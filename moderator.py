@@ -72,6 +72,7 @@ class Session:
         self.answer_since = 0.0          # when the answer was requested
         self.worker = None
         self.voiceprint = None           # VoiceprintSource in voiceprint mode
+        self.enrolling = False
         name = os.path.basename(logfile).replace("session_", "transcript_")
         self.transcript = Transcript(os.path.join(C.TRANSCRIPT_DIR, name))
         self.responder = make_responder()
@@ -127,6 +128,13 @@ class Session:
         self.robot.speak("warmup")
 
     def enroll(self):
+        self.enrolling = True
+        try:
+            self._enroll()
+        finally:
+            self.enrolling = False
+
+    def _enroll(self):
         """Robot-led introductions: Furhat looks at each seat in turn; that
         member's speech becomes their voiceprint (name <-> seat <-> voice)."""
         vp = self.voiceprint
@@ -366,6 +374,9 @@ class Session:
     # ---- keys -----------------------------------------------------------------
     def handle_key(self, k, now):
         topics = C.SCENARIOS[self.scenario]["topics"]
+        if self.enrolling and k in "wsev":
+            self.log("key_ignored", f"{k}: introductions still running, wait for 'warmup_discussion'")
+            return True
         if k in "abc":
             self.policy = k.upper()
             self.last_intervention = -1e9
