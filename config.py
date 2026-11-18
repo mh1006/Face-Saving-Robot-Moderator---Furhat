@@ -118,15 +118,17 @@ C_LLM_TIMEOUT = 8.0              # s; runs in the background, nobody waits for i
 C_LLM_MAX_TOKENS = 400
 C_LLM_TEMPERATURE = 0.4
 C_MAX_TOPIC_WORDS = 6            # longer slot fillers are rejected
-C_MAX_POINT_WORDS = 14
+C_MAX_CONCERN_WORDS = 14
+C_QUOTE_MATCH = 0.8              # templates 1 and 3: share of the quote's words that must
+                                 # appear in one utterance of the named person
 C_MAX_TOPICS = 4                 # template 2 lists at most this many topics
 LLM_LOG_DIR = "logs"             # llm_<session>.jsonl: every prompt, raw reply, parsed result
 # Template ids are what the model returns; {slots} are filled by the program
 # from the model's JSON, so the wording below is exactly what Furhat says.
 C_TEMPLATES = {
     1: "I heard {name} raise a point about {topic}. How do the others see that?",
-    2: "So far, we have discussed {topics}. The question is, does anyone else have any other points?",
-    3: "{name}, about the point you mentioned that {point}, is this a big or small problem?",
+    2: "So far, we have discussed {topics}. Does anyone else have any other points?",
+    3: "{name}, about the concern you mentioned that {concern}, is this a big or small problem?",
 }
 
 # ---- timing -----------------------------------------------------------------

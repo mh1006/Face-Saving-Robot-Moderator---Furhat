@@ -224,6 +224,25 @@ def _clean(value, max_words):
     return text, None
 
 
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def _words(text):
+    return _WORD.findall(text.lower())
+
+
+def _quote_found(quote, utterances):
+    """True if at least C_QUOTE_MATCH of the quote's words occur in one utterance."""
+    q = _words(quote)
+    if len(q) < 2:
+        return False
+    for u in utterances:
+        w = set(_words(u))
+        if sum(x in w for x in q) / len(q) >= C.C_QUOTE_MATCH:
+            return True
+    return False
+
+
 def _join(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
@@ -239,23 +258,36 @@ class CandidateGenerator:
         "actually said in the transcript. Reply with a JSON object and nothing else.\n\n"
         "Templates (the program inserts your slot values):\n"
         + "".join(f"  {k}: \"{v}\"\n" for k, v in C.C_TEMPLATES.items()) + "\n"
+        "When to use each template:\n"
+        "- 1 (credit a point): a participant raised a concrete idea, argument or piece of "
+        "information. name = that participant.\n"
+        "- 2 (summary): possible as soon as the group has discussed something.\n"
+        "- 3 (how big is a concern): ONLY when a participant voiced a concern, doubt, worry, "
+        "objection or reservation about an option, also an indirect or hedged one: \"hmm, "
+        "the price might be a bit much\", \"I'm not sure about the date\", \"isn't that "
+        "quite far away?\". NOT for preferences, proposals, positive reasons, agreement or "
+        "neutral questions: \"I'd like the boat trip because I enjoy nature\" is NOT a "
+        "concern. If nobody voiced a concern, do not return template 3.\n\n"
         "Slot rules:\n"
-        "- name: exactly one of the participant names given, and it must be the person "
-        "who said that point. Never use the speaker '?' (unknown) or Furhat.\n"
+        "- name: exactly one of the participant names given, the person who said it. "
+        "Never the speaker '?' (unknown) or Furhat.\n"
+        "- quote (templates 1 and 3): the words from that person's transcript line that "
+        "the candidate is based on, copied exactly, 3-20 words.\n"
         "- topic: a short noun phrase of 1-6 words, e.g. \"the price\".\n"
         "- topics: a list of 2-4 short noun phrases (1-6 words each) for what the group "
         "has discussed so far.\n"
-        "- point: a short clause of at most 14 words restating that person's concern in "
-        "the third person, without a leading 'that', e.g. \"the boat trip may be too "
-        "expensive\".\n"
-        "- Prefer recent points. Do not invent points, opinions or facts. Skip a template "
-        "if the transcript does not support it, but return at least one candidate; "
-        "template 2 is almost always possible. You may return several candidates for "
-        "the same template.\n\n"
-        "Format: {\"candidates\": [{\"template\": 1, \"name\": \"Alex\", \"topic\": "
-        "\"the price\"}, {\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
-        "{\"template\": 3, \"name\": \"Sam\", \"point\": \"the escape room is too far "
-        "away\"}]}"
+        "- concern: a short clause of at most 14 words stating the concern in the third "
+        "person, about the option, without a leading 'that', e.g. \"the boat trip may be "
+        "too expensive\". Never start it with 'you' or 'I', never restate a wish or a "
+        "reason for liking something.\n"
+        "- Prefer recent turns. Do not invent points, concerns, opinions or facts. Skip a "
+        "template the transcript does not support; returning only template 2 is fine. "
+        "Return at least one candidate; several for the same template are allowed.\n\n"
+        "Format: {\"candidates\": [{\"template\": 1, \"name\": \"Alex\", \"quote\": "
+        "\"we could do the cooking class on Friday\", \"topic\": \"the cooking class\"}, "
+        "{\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
+        "{\"template\": 3, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
+        "away\", \"concern\": \"the escape room may be too far away\"}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -285,8 +317,9 @@ class CandidateGenerator:
                 {"role": "user", "content": user}]
 
     def parse(self, raw, participants, spoke):
-        """raw reply -> (candidates, rejected). `spoke` = names with at least one
-        utterance in the transcript that was sent; only they may be named."""
+        """raw reply -> (candidates, rejected). `spoke` = name -> texts of that
+        person's utterances in the transcript that was sent; only they may be named,
+        and their quote must be found in one of those utterances."""
         names = {p.lower(): p for p in participants}
         try:
             data = json.loads(raw)
@@ -333,14 +366,22 @@ class CandidateGenerator:
             if name not in spoke:
                 return None, None, f"{name} said nothing in the transcript sent"
             slots["name"] = name
+            quote = item.get("quote")
+            if not isinstance(quote, str) or not _quote_found(quote, spoke[name]):
+                return None, None, f"quote {quote!r} not found in {name}'s lines"
+            slots["quote"] = quote.strip()
         if tid == 1:
             slots["topic"], why = _clean(item.get("topic"), C.C_MAX_TOPIC_WORDS)
             if why:
                 return None, None, f"topic {why}"
         elif tid == 3:
-            slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
+            slots["concern"], why = _clean(item.get("concern", item.get("point")),
+                                           C.C_MAX_CONCERN_WORDS)
             if why:
-                return None, None, f"point {why}"
+                return None, None, f"concern {why}"
+            if re.match(r"(?i)^(you|your|i|i'm|i'd|we|my)\b", slots["concern"]):
+                return None, None, (f"concern '{slots['concern']}' is not in the third "
+                                    "person (restates the speaker, not a concern)")
         elif tid == 2:
             raw_topics = item.get("topics")
             if isinstance(raw_topics, str):
@@ -363,7 +404,10 @@ class CandidateGenerator:
         self.batches += 1
         now = time.time()
         msgs = self.messages(participants, scenario, history, now)
-        spoke = {u.speaker for u in history if not u.robot and u.text}
+        spoke = {}
+        for u in history:
+            if not u.robot and u.text:
+                spoke.setdefault(u.speaker, []).append(u.text)
         info = {"t": round(now, 3), "batch": self.batches, "phase": phase, "policy": policy,
                 "model": self.model, "url": self.url, "messages": msgs, "raw": None,
                 "candidates": [], "rejected": [], "error": None, "latency_s": None}
