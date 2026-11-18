@@ -101,7 +101,7 @@ LLM_URL = "https://api.groq.com/openai/v1/chat/completions"
 LLM_MODEL = "openai/gpt-oss-120b"   # Groq retired llama-3.3-70b; python llm_test.py lists models
 LLM_API_KEY_ENV = "GROQ_API_KEY"     # name of the environment variable with the key
 LLM_TIMEOUT = 5.0                # s; the group waits in silence meanwhile
-LLM_CONTEXT_S = 180.0            # transcript seconds sent to the model
+LLM_CONTEXT_S = 120.0            # transcript seconds sent to the model (fewer input tokens)
 TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 
 # ---- policy C with the chat model (lab 1) -------------------------------------
