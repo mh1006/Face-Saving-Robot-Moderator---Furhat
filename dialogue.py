@@ -267,11 +267,16 @@ class CandidateGenerator:
         "the price might be a bit much\", \"I'm not sure about the date\", \"isn't that "
         "quite far away?\". NOT for preferences, proposals, positive reasons, agreement or "
         "neutral questions: \"I'd like the boat trip because I enjoy nature\" is NOT a "
-        "concern. If nobody voiced a concern, do not return template 3.\n\n"
+        "concern. If nobody voiced a concern, do not return template 3.\n"
+        "- 4 (ask to elaborate): ONLY when a participant mentioned something vague or "
+        "underspecified, an idea, plan, intention or proposal without the details needed "
+        "to judge it: \"maybe we could do something outdoors\", \"I have an idea for the "
+        "budget\", \"there is this place I know\". NOT for concerns (use 3) and NOT for "
+        "clear, specific proposals such as \"let's take the boat trip on Saturday\" (use 1).\n\n"
         "Slot rules:\n"
         "- name: exactly one of the participant names given, the person who said it. "
         "Never the speaker '?' (unknown) or Furhat.\n"
-        "- quote (templates 1 and 3): the words from that person's transcript line that "
+        "- quote (templates 1, 3 and 4): the words from that person's transcript line that "
         "the candidate is based on, copied exactly, 3-20 words.\n"
         "- topic: a short noun phrase of 1-6 words, e.g. \"the price\".\n"
         "- topics: a list of 2-4 short noun phrases (1-6 words each) for what the group "
@@ -280,6 +285,9 @@ class CandidateGenerator:
         "person, about the option, without a leading 'that', e.g. \"the boat trip may be "
         "too expensive\". Never start it with 'you' or 'I', never restate a wish or a "
         "reason for liking something.\n"
+        "- point (template 4): a short clause of at most 14 words restating the vague "
+        "thing, without a leading 'that', e.g. \"the group could do something "
+        "outdoors\" or \"you have an idea for the budget\".\n"
         "- Prefer recent turns. Do not invent points, concerns, opinions or facts. Skip a "
         "template the transcript does not support; returning only template 2 is fine. "
         "Return at least one candidate; several for the same template are allowed.\n\n"
@@ -287,7 +295,9 @@ class CandidateGenerator:
         "\"we could do the cooking class on Friday\", \"topic\": \"the cooking class\"}, "
         "{\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
         "{\"template\": 3, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
-        "away\", \"concern\": \"the escape room may be too far away\"}]}"
+        "away\", \"concern\": \"the escape room may be too far away\"}, "
+        "{\"template\": 4, \"name\": \"Alex\", \"quote\": \"maybe we could do something "
+        "outdoors\", \"point\": \"the group could do something outdoors\"}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -359,7 +369,7 @@ class CandidateGenerator:
         if tid not in C.C_TEMPLATES:
             return None, None, f"unknown template {tid}"
         slots = {}
-        if tid in (1, 3):
+        if tid in (1, 3, 4):
             name = names.get(str(item.get("name", "")).strip().lower())
             if not name:
                 return None, None, f"name {item.get('name')!r} is not a participant"
@@ -382,6 +392,10 @@ class CandidateGenerator:
             if re.match(r"(?i)^(you|your|i|i'm|i'd|we|my)\b", slots["concern"]):
                 return None, None, (f"concern '{slots['concern']}' is not in the third "
                                     "person (restates the speaker, not a concern)")
+        elif tid == 4:
+            slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
+            if why:
+                return None, None, f"point {why}"
         elif tid == 2:
             raw_topics = item.get("topics")
             if isinstance(raw_topics, str):

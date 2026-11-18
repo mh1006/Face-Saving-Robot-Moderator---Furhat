@@ -325,7 +325,7 @@ class Session:
         self.log("C_say", f"template {c.template} (batch {c.batch}, "
                           f"{time.time() - c.created:.1f} s old, {left} left): {c.text}")
         self.c_said.add(c.text.lower())
-        if c.template == "3" and c.slots.get("name"):
+        if c.template in ("3", "4") and c.slots.get("name"):
             self.robot.attend_participant(c.slots["name"])
         done = self.robot.speak("C_llm", text=c.text)
         if done and c.template == "fallback":
