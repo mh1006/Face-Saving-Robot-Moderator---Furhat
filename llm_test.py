@@ -24,48 +24,36 @@ import urllib.request
 from urllib.parse import urlparse
 
 import config as C
-from dialogue import USER_AGENT, CandidateGenerator, Utterance, _quote_found, api_key, chat
+from dialogue import USER_AGENT, CandidateGenerator, Utterance, api_key, chat
 
 # ---- scripted discussion for --c-script ------------------------------------
-# Scenario "7" (team day out: boat trip, cooking class, escape room).
-#   Alex   : direct; wants the boat trip (outdoors); later a concern about being indoors
-#   Sam    : indirect; worried about money and early mornings, hints rather than says
-#   Jordan : wants the escape room (teamwork); has Friday evenings blocked
-# Tag = what the line is, to judge the model: pref(erence), concern, vague, other.
-SCRIPT_PEOPLE = ["Alex", "Sam", "Jordan"]
+# Scenario "8" (splitting a course project), about 120 s, three members with
+# their own wishes and worries. Only who said what is sent to the model.
+SCRIPT_SCENARIO = "8"
+SCRIPT_PEOPLE = ["Mia", "Leo", "Noah"]
 SCRIPT = [
-    (0, "Furhat", "robot", "Your team is planning a day out. There are three plans: a boat trip, "
-                           "a cooking class, or an escape room. Please discuss and agree on one plan."),
-    (8, "Alex", "pref", "Okay, I'll just say it, I want the boat trip. I love being out on the water and in nature."),
-    (14, "Jordan", "pref", "Escape room for me. We would actually have to work together, that's the whole point of a team day."),
-    (21, "Sam", "other", "Mm, yeah, both sound fun."),
-    (25, "Alex", "pref", "The boat trip is also good for photos, and we can bring our own food."),
-    (31, "Jordan", "other", "But on a boat everyone just sits and looks at the view, right? In the escape room we solve things together."),
-    (39, "Sam", "concern", "I guess. I was just wondering, the boat trip might be a bit much for some people, price-wise."),
-    (46, "Alex", "other", "It's around sixty euros, that's fine for one day, no?"),
-    (51, "Sam", "concern", "Yeah, maybe. I mean, it depends."),
-    (55, "Jordan", "other", "What about the cooking class? Nobody has said anything about it."),
-    (60, "Sam", "vague", "I kind of like the idea of doing something where we can actually talk to each other."),
-    (67, "Alex", "other", "We can talk on the boat too."),
-    (71, "Jordan", "concern", "The cooking class is on Friday evening though, and I have something most Fridays."),
-    (78, "Alex", "pref", "Then Saturday. The boat goes on Saturday morning."),
-    (83, "Sam", "concern", "Saturday morning is, hmm, early. I'm not sure everyone can make it."),
-    (90, "Jordan", "vague", "I know a place that does escape rooms on Sunday afternoons too."),
-    (97, "Alex", "concern", "Escape rooms are fine, but I get a bit restless indoors for two hours."),
-    (104, "Sam", "vague", "Maybe there's something in between, I don't know."),
-    (110, "Jordan", "other", "Like what?"),
-    (113, "Sam", "vague", "Something outdoors but not too expensive, maybe."),
-    (120, "Alex", "pref", "Honestly the boat is the best option, the weather is supposed to be good."),
-    (126, "Jordan", "concern", "Supposed to be. If it rains we are stuck on a boat for four hours."),
-    (133, "Alex", "other", "They have a covered deck."),
-    (137, "Sam", "other", "Okay. I mean, I can go along with whatever the group wants."),
-    (143, "Jordan", "other", "Sam, you don't sound convinced."),
-    (147, "Sam", "concern", "No, it's fine, it's just that sixty euros plus travel adds up for me this month."),
-    (155, "Alex", "other", "Oh, okay, I didn't think about the travel part."),
-    (160, "Jordan", "other", "So the boat is expensive, the cooking class clashes with Friday, and the escape room is indoors."),
-    (168, "Alex", "vague", "Maybe we can ask if the boat company has some kind of group deal."),
-    (174, "Sam", "other", "That would help, yeah."),
-    (178, "Jordan", "other", "And I could check the escape room for a Saturday slot."),
+    (0, "Furhat", C.SCENARIOS["8"]["intro"]),
+    (6, "Mia", "I think splitting by role makes the most sense. I'd really like to do the coding part, I want to get better at it."),
+    (13, "Noah", "I'd rather we do everything together, like in a few long sessions. Then everyone knows the whole project."),
+    (20, "Leo", "Hmm, yeah, both could work."),
+    (24, "Mia", "Together takes forever though. If we split by role we can work in parallel."),
+    (30, "Noah", "But then the coding part is way bigger than the rest. Someone ends up doing twice the work."),
+    (37, "Leo", "And if we split by role, someone has to do the presentation. I'm not sure I'm the best person for that."),
+    (44, "Mia", "I can present too, it's not a big deal."),
+    (48, "Leo", "Maybe. I was thinking we could do it a bit differently, kind of mixing things."),
+    (55, "Noah", "Mixing how?"),
+    (58, "Leo", "Like, not fixed roles. I don't know exactly yet."),
+    (63, "Mia", "The deadline is the week after exams, so I won't have much time at the end."),
+    (70, "Noah", "I have a sort of system for planning this, it worked well last year."),
+    (76, "Mia", "Okay, what is it?"),
+    (79, "Noah", "Basically small weekly goals, and we check in every Monday."),
+    (86, "Leo", "Also, the grading is per person, right? I just wonder how they will know who did what."),
+    (93, "Mia", "We can write it in the report."),
+    (97, "Leo", "Mm, okay. I guess that works."),
+    (101, "Noah", "If we go by chapters, at least each person has their own part to show."),
+    (108, "Mia", "Chapters are fine for writing, but the code doesn't split into chapters."),
+    (114, "Leo", "Maybe we could take a bit of each idea."),
+    (118, "Noah", "Okay, so roles for the code and chapters for the report?"),
 ]
 
 
@@ -75,12 +63,12 @@ def run_c_script(url, model, fast=False):
     os.makedirs("logs", exist_ok=True)
     path = os.path.join("logs", f"llm_script_{time.strftime('%Y%m%d_%H%M%S')}.jsonl")
     gen = CandidateGenerator(print, path, url=url, model=model)
-    tags = {(who, text): tag for _, who, tag, text in SCRIPT}
     step_s = C.C_LLM_INTERVAL
-    n_steps = int(max(t for t, *_ in SCRIPT) // step_s) + 1
+    n_steps = int(max(t for t, _, _ in SCRIPT) // step_s) + 1
     totals = {"in": 0, "out": 0, "ok": 0, "rej": 0, "err": 0}
     by_template = {}
-    print(f"\n[C] scripted discussion: {len(SCRIPT)} lines, request every {step_s:.0f} s, "
+    print(f"\n[C] scripted discussion ({C.SCENARIOS[SCRIPT_SCENARIO]['name']}): "
+          f"{len(SCRIPT)} lines, request every {step_s:.0f} s, "
           f"last {C.LLM_CONTEXT_S:.0f} s of transcript per request"
           + ("" if fast else f" (takes about {n_steps * step_s / 60:.0f} min)"))
     last_heard = -1.0
@@ -89,23 +77,24 @@ def run_c_script(url, model, fast=False):
         t_wall = time.time()
         base = t_wall - t_now                   # script second 0 in wall-clock time
         history, new = [], []
-        for t, who, tag, text in SCRIPT:
+        for t, who, text in SCRIPT:
             t1 = t + 0.35 * len(text.split())   # rough speaking time
             if t1 > t_now or t1 < t_now - C.LLM_CONTEXT_S:
                 continue
             history.append(Utterance(who, base + t, base + t1, text, "round", "script",
                                      robot=(who == "Furhat")))
             if who != "Furhat" and t1 > last_heard:
-                new.append((who, tag, text))
+                new.append((who, text))
         print(f"\n--- t = {t_now:.0f} s " + "-" * 50)
-        for who, tag, text in new:
-            print(f"   new  {who:7s} [{tag:7s}] {text}")
+        for who, text in new:
+            print(f"   new  {who:5s} {text}")
         if not new:
             print("   (no new speech: the moderator would skip this request)")
         else:
-            last_heard = max(t + 0.35 * len(x.split()) for t, w, _, x in SCRIPT
+            last_heard = max(t + 0.35 * len(x.split()) for t, w, x in SCRIPT
                              if w != "Furhat" and t + 0.35 * len(x.split()) <= t_now)
-            cands, info = gen.generate(SCRIPT_PEOPLE, C.SCENARIOS["7"], history, "round", "C")
+            cands, info = gen.generate(SCRIPT_PEOPLE, C.SCENARIOS[SCRIPT_SCENARIO], history,
+                                       "round", "C")
             u = info.get("usage") or {}
             totals["in"] += u.get("prompt_tokens") or 0
             totals["out"] += u.get("completion_tokens") or 0
@@ -121,8 +110,7 @@ def run_c_script(url, model, fast=False):
                 totals["ok"] += 1
                 by_template[c.template] = by_template.get(c.template, 0) + 1
                 q, who = c.slots.get("quote"), c.slots.get("name")
-                src = [tag for _, w, tag, x in SCRIPT if w == who and q and _quote_found(q, [x])]
-                said = f'   <- {who}: "{q}" [{src[0] if src else "?"}]' if q else ""
+                said = f'   <- {who}: "{q}"' if q else ""
                 print(f"   OK  {c.template}: {c.text}{said}")
             for r in info["rejected"]:
                 totals["rej"] += 1
