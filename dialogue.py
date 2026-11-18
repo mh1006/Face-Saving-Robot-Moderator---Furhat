@@ -39,10 +39,11 @@ REASONING_TOKENS = 400
 
 
 def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
-         temperature=0.3, max_tokens=80, json_mode=False):
+         temperature=0.3, max_tokens=80, json_mode=False, meta=None):
     """One request to an OpenAI-compatible chat endpoint; returns the reply text.
     With json_mode the endpoint is asked for a JSON object; if it rejects that
-    option (HTTP 400) the request is repeated once without it."""
+    option (HTTP 400) the request is repeated once without it. If `meta` is a
+    dict, the reply's token usage and rate-limit headers are stored in it."""
     payload = {"model": model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
     if "gpt-oss" in model:
@@ -58,11 +59,17 @@ def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEO
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)["choices"][0]["message"]["content"].strip()
+            data = json.load(r)
+            if meta is not None:
+                meta["usage"] = data.get("usage")
+                meta["ratelimit"] = {k.lower(): v for k, v in r.headers.items()
+                                     if k.lower().startswith("x-ratelimit")}
+            return (data["choices"][0]["message"].get("content") or "").strip()
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")[:500]
         if json_mode and e.code == 400:
-            return chat(messages, url, model, key, timeout, temperature, max_tokens, False)
+            return chat(messages, url, model, key, timeout, temperature, max_tokens, False,
+                        meta)
         raise RuntimeError(f"HTTP {e.code}: {body}") from None
 
 
@@ -424,15 +431,18 @@ class CandidateGenerator:
                 spoke.setdefault(u.speaker, []).append(u.text)
         info = {"t": round(now, 3), "batch": self.batches, "phase": phase, "policy": policy,
                 "model": self.model, "url": self.url, "messages": msgs, "raw": None,
-                "candidates": [], "rejected": [], "error": None, "latency_s": None}
+                "candidates": [], "rejected": [], "error": None, "latency_s": None,
+                "usage": None, "ratelimit": None}
         cands = []
         if not self.key and "localhost" not in self.url and "127.0.0.1" not in self.url:
             info["error"] = f"no API key: put it in api_keys.py (or set {self.key_env})"
         else:
             try:
+                meta = {}
                 raw = chat(msgs, self.url, self.model, self.key, self.timeout,
                            temperature=C.C_LLM_TEMPERATURE, max_tokens=C.C_LLM_MAX_TOKENS,
-                           json_mode=True)
+                           json_mode=True, meta=meta)
+                info["usage"], info["ratelimit"] = meta.get("usage"), meta.get("ratelimit")
                 info["raw"] = raw
                 cands, info["rejected"] = self.parse(raw, participants, spoke)
             except Exception as e:
