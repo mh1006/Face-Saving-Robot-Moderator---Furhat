@@ -17,6 +17,9 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 
 ### Setup
 
+Local speech recognition + voiceprints on Windows with an NVIDIA GPU:
+step-by-step guide in `SETUP_WINDOWS_NVIDIA.md`.
+
     # Windows
     python -m venv .venv
     .venv\Scripts\activate
