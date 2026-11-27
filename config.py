@@ -23,7 +23,7 @@ SEAT_WAIT_S = 10.0               # at start, wait this long for all members to b
 # ---- who is speaking --------------------------------------------------------
 #   "per_mic"   : one microphone per person (LOCAL_MICS here, mic_client.py on other laptops)
 #   "voiceprint": one shared microphone; speakers told apart by voiceprints
-#                 enrolled at the start of the warm-up (robot-led introductions)
+#                 enrolled in the robot-led introductions (key w)
 VOICE_MODE = "per_mic"
 
 # ---- voiceprint mode --------------------------------------------------------
@@ -182,8 +182,7 @@ C_TEMPLATES = {
 }
 
 # ---- timing -----------------------------------------------------------------
-WARMUP_S = 180.0
-ROUND_S = 360.0
+ROUND_S = 600.0                  # hard stop; the intro tells the group six minutes
 WINDOW = 60.0                   # rolling window for speaking share, s
 MIN_ELAPSED = 5               # no intervention earlier in a round, s (proposed)
 MIN_DENOM = 20.0                 # no share if (window - robot speech) < this, s (proposed)
@@ -206,12 +205,12 @@ NOD_EVERY = 6.0
 
 # ---- scenarios -----------------------------------------------------------------
 # One JSON file per scenario in SCENARIO_DIR (see scenarios/course_project.json):
-#   key      experimenter key that selects it (one digit, not 1/2/3)
+#   key      experimenter key that selects it (one digit)
 #   name     short id used in the logs
 #   intro    what Furhat says when the round starts
 #   options  [{"id": "A", "name": "...", "description": "..."}]; sent to the chat model
 #   facts    neutral facts: the fallback answer when Furhat is addressed
-#   topics   (optional) keys 1/2/3 in C_MODE = "rules"; default: the option names
+#   topics   (optional) keys u/i/o in C_MODE = "rules"; default: the option names
 # No role cards or scores: Furhat must not know anyone's hidden preferences.
 SCENARIO_DIR = "scenarios"
 
@@ -226,8 +225,8 @@ def load_scenarios(folder=SCENARIO_DIR):
         with open(path, encoding="utf-8") as f:
             sc = json.load(f)
         key = str(sc["key"])
-        if len(key) != 1 or key in "123" or key in out:
-            raise ValueError(f"{path}: key {key!r} must be one digit, not 1/2/3, and unique")
+        if len(key) != 1 or not key.isdigit() or key in out:
+            raise ValueError(f"{path}: key {key!r} must be one digit and unique")
         sc.setdefault("options", [])
         sc.setdefault("facts", ["The group needs to agree on one option."])
         sc.setdefault("topics", [o["name"] for o in sc["options"]][:3])
@@ -238,13 +237,12 @@ def load_scenarios(folder=SCENARIO_DIR):
 
 
 SCENARIOS = load_scenarios()
-DEFAULT_SCENARIO = "4"           # course_project
+DEFAULT_SCENARIO = "1"           # club_activity
 
 # ---- robot lines (pre-written, identical voice in all conditions) ------------
 LINES = {
     "greet": "Hi everyone, I am Furhat. I am a participant who may join in.",
     "greet_new": "Hi, nice to see you.",
-    "warmup": "Let's warm up. What did you do last weekend?",
     "round_start": "{intro}",
     "time_up": "Time is up. Thank you for the discussion.",
     "B_topic": "{name}, what do you think about {topic}?",

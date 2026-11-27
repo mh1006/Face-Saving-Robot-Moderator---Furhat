@@ -43,17 +43,18 @@ except ImportError:
 
 HELP = """
 Keys:  a/b/c policy     {scenario_keys} scenario (scenarios/*.json)
-       w warm-up        s start round      e end phase
-       1/2/3 topic      j/k/l member       r mark C credit (member + topic)
+       w introductions (voiceprints)       s start round      e end round
+       u/i/o topic      j/k/l member       r mark C credit (member + topic)
        f answer as if addressed (--responder)          x stop robot speech
        m calibrate seats (all members in view)         h help   q quit
        v (voiceprint mode) redo the introductions / voiceprint enrollment
 Policy C with C_MODE = "llm": the chat model fills the C templates every
 C_LLM_INTERVAL s; C_GAP s after Furhat last spoke, once the group has been silent
 for C_SPEAK_AFTER s, Furhat speaks with probability C_SPEAK_P every C_SPEAK_TICK s
-(keys j/k/l, 1/2/3, r not used by C).
+(keys j/k/l, u/i/o, r not used by C).
 """.replace("{scenario_keys}", "/".join(sorted(C.SCENARIOS)))
 MEMBER_KEYS = "jkl"
+TOPIC_KEYS = "uio"                 # C_MODE = "rules" / policy B: the scenario's topics
 
 
 class Session:
@@ -119,20 +120,10 @@ class Session:
         self.pending_credit = None
         self.topic = None
         self.reset_c("phase_start")
-        self.log("phase_start", phase)
-        if phase == "warmup" and self.voiceprint and not self.voiceprint.enrolled:
-            self.run_async(self.warmup_with_intros)
-        elif phase == "warmup":
-            self.run_async(self.robot.speak, "warmup")
-        else:
-            self.run_async(self.robot.speak, "round_start",
-                           intro=C.SCENARIOS[self.scenario]["intro"])
-
-    def warmup_with_intros(self):
-        self.enroll()
-        self.phase_start = time.time()   # the warm-up discussion gets its full length
-        self.log("warmup_discussion")
-        self.robot.speak("warmup")
+        self.log("phase_start", f"{phase} (policy {self.policy}, "
+                                f"scenario {C.SCENARIOS[self.scenario]['name']})")
+        self.run_async(self.robot.speak, "round_start",
+                       intro=C.SCENARIOS[self.scenario]["intro"])
 
     def enroll(self):
         self.enrolling = True
@@ -421,7 +412,7 @@ class Session:
     def handle_key(self, k, now):
         topics = C.SCENARIOS[self.scenario]["topics"]
         if self.enrolling and k in "wsev":
-            self.log("key_ignored", f"{k}: introductions still running, wait for 'warmup_discussion'")
+            self.log("key_ignored", f"{k}: introductions still running, wait for 'voiceprints'")
             return True
         if k in "abc":
             self.policy = k.upper()
@@ -433,8 +424,8 @@ class Session:
             self.scenario = k
             self.topic = None
             self.log("scenario", C.SCENARIOS[k]["name"])
-        elif k in "123" and int(k) <= len(topics):
-            self.topic = topics[int(k) - 1]
+        elif k in TOPIC_KEYS and TOPIC_KEYS.index(k) < len(topics):
+            self.topic = topics[TOPIC_KEYS.index(k)]
             self.log("topic", self.topic)
         elif k in MEMBER_KEYS and MEMBER_KEYS.index(k) < len(self.participants):
             self.member = self.participants[MEMBER_KEYS.index(k)]
@@ -445,12 +436,19 @@ class Session:
             elif self.policy != "C":
                 self.log("credit_ignored", f"policy {self.policy}")
             elif not (self.member and self.topic):
-                self.log("credit_ignored", "select member (j/k/l) and topic (1/2/3) first")
+                self.log("credit_ignored", "select member (j/k/l) and topic (u/i/o) first")
             else:
                 self.pending_credit = (now, self.member, self.topic)
                 self.log("credit_marked", f"{self.member}: {self.topic}")
-        elif k == "w":
-            self.start_phase("warmup")
+        elif k == "w" and self.voiceprint and self.voiceprint.enrolled:
+            self.log("enroll_ignored", "everyone has a voiceprint already (v redoes the introductions)")
+        elif k in "wv":
+            if not self.voiceprint:
+                self.log("enroll_ignored", "not in voiceprint mode")
+            elif self.phase != "idle" or self.busy:
+                self.log("enroll_ignored", "only when idle (press e to end the round first)")
+            else:
+                self.run_async(self.enroll)
         elif k == "s":
             self.start_phase("round")
         elif k == "e" and self.phase != "idle":
@@ -463,13 +461,6 @@ class Session:
             self.robot.stop("experimenter")
         elif k == "m":
             self.robot.calibrate_seats(self.participants)
-        elif k == "v":
-            if not self.voiceprint:
-                self.log("enroll_ignored", "not in voiceprint mode")
-            elif self.phase != "idle" or self.busy:
-                self.log("enroll_ignored", "only when idle (press e to end the phase first)")
-            else:
-                self.run_async(self.enroll)
         elif k == "h":
             print(HELP)
         elif k == "q":
@@ -653,7 +644,7 @@ def main():
             time.sleep(0.1)
         session.log("shared_mic_noise", f"{vp.mic.noise:.4f}")
         if not vp.enrolled:
-            print("No voiceprints yet: the introductions run at the start of the warm-up (key w).")
+            print("No voiceprints yet: press w for the robot-led introductions.")
     elif args.sim_voice:
         SimSource(participants, tracker.push, tracker, C.SIM_WEIGHTS).start()
     else:
@@ -750,7 +741,7 @@ def main():
 
             # phase timer
             if session.phase != "idle":
-                limit = C.WARMUP_S if session.phase == "warmup" else C.ROUND_S
+                limit = C.ROUND_S
                 if now - session.phase_start > limit and not session.busy:
                     session.end_phase()
 

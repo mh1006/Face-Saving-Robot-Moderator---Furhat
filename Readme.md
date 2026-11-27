@@ -54,13 +54,28 @@ the chosen security level requires a key on the local network, put it in
     # find microphone device indices
     python moderator.py --list-devices
 
+### Session flow (pre-study)
+
+1. Start: `python moderator.py --ip <furhat-ip> --voice voiceprint --asr local --names A,B,C`
+   (names in seat order, left to right as seen from the robot). Stay quiet
+   for the noise calibration; Furhat maps the names to the seats and greets.
+2. `w`: robot-led introductions; each person's speech becomes their voiceprint
+   (once per session; `v` redoes them).
+3. Participants read their cards and rank the options on paper (robot idle).
+4. Policy (`c` or `a`), scenario key (`1` club activity, `2` restaurant), then
+   `s`: Furhat reads the scenario's intro and the round starts. The policy is A
+   after start-up, so choose it before `s`.
+5. `e` when the group has agreed; the round also stops by itself after
+   `ROUND_S` (10 min; the intro says six minutes).
+6. Questionnaire; then step 4 with the other policy and scenario. `q` quits.
+
 ### Scenarios
 
 One JSON file per scenario in `scenarios/` (example: `scenarios/course_project.json`):
-`key` (the experimenter key, one digit other than 1/2/3), `name`, `intro` (what
+`key` (the experimenter key, one digit), `name`, `intro` (what
 Furhat says at the start of the round), `options` (id, name, description; sent
 to the chat model), `facts` (fallback answers when Furhat is addressed) and,
-optionally, `topics` (keys 1/2/3 in `--c-mode rules`). Role cards and scores are
+optionally, `topics` (keys u/i/o in `--c-mode rules`). Role cards and scores are
 never in these files: Furhat must not know anyone's hidden preferences.
 
 ### Policy C with a chat model (lab 1)
