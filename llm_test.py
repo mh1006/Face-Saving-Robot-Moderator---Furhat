@@ -105,7 +105,9 @@ def run_c_script(url, model, key_env, fast=False):
             print(f"   model: {info['latency_s']:.1f} s, tokens {u.get('prompt_tokens')} in / "
                   f"{u.get('completion_tokens')} out"
                   + (f", remaining this minute {rl['x-ratelimit-remaining-tokens']} tokens"
-                     if "x-ratelimit-remaining-tokens" in rl else ""))
+                     if "x-ratelimit-remaining-tokens" in rl else "")
+                  + (" -- CUT OFF at C_LLM_MAX_TOKENS" if info.get("stop_reason") == "max_tokens"
+                     else ""))
             if info["error"]:
                 totals["err"] += 1
                 print(f"   ERROR {info['error']}")
@@ -226,15 +228,16 @@ def main():
             {"role": "user", "content": "Say hello to the group."}]
     try:
         t = time.time()
-        text = chat(msgs, args.url, args.model, key, args.timeout, max_tokens=40)
+        text = chat(msgs, args.url, args.model, key, args.timeout,
+                    max_tokens=C.LLM_ANSWER_MAX_TOKENS, thinking=C.LLM_ANSWER_THINKING)
         print(f"   ok: {time.time() - t:.2f} s\n   reply: {text}")
         if not text:
-            print("   FAILED: empty reply (a reasoning model used up max_tokens?)")
+            print("   FAILED: empty reply (thinking used up max_tokens? raise LLM_ANSWER_MAX_TOKENS)")
             sys.exit(1)
         t = time.time()
         js = chat([{"role": "user", "content": 'Return {"greeting": "<one short hello>"} as JSON.'}],
                   args.url, args.model, key, args.timeout, max_tokens=C.C_LLM_MAX_TOKENS,
-                  json_mode=True)
+                  json_mode=True, effort=C.C_LLM_EFFORT)
         m = re.search(r"\{.*\}", js, re.S)        # Claude has no JSON mode; the parser
         json.loads(m.group(0) if m else js)      # finds the object, as here
         print(f"   JSON mode (policy C): ok, {time.time() - t:.2f} s: {js}")

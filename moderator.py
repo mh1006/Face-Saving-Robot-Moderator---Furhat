@@ -284,7 +284,9 @@ class Session:
             tokens = (f", tokens {u.get('prompt_tokens')} in / {u.get('completion_tokens')} out"
                       if u else "")
             self.log("llm_reply", f"batch {info['batch']} after {info['latency_s']:.1f} s: "
-                                  f"{len(cands)} usable, {len(info['rejected'])} rejected{tokens}")
+                                  f"{len(cands)} usable, {len(info['rejected'])} rejected{tokens}"
+                                  + (" -- CUT OFF at C_LLM_MAX_TOKENS, raise it"
+                                     if info.get("stop_reason") == "max_tokens" else ""))
         for r in info["rejected"]:
             self.log("llm_rejected", f"batch {info['batch']}: {r['reason']} | {r['item']}")
         repeats = [c for c in cands if c.key in self.c_said]

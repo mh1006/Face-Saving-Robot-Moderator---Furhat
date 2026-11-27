@@ -109,6 +109,8 @@ LLM_API_KEY_ENV = "ANTHROPIC_API_KEY"
 #   LLM_MODEL = "openai/gpt-oss-120b"
 #   LLM_API_KEY_ENV = "GROQ_API_KEY"
 LLM_TIMEOUT = 5.0                # s; answers only: the group waits in silence meanwhile
+LLM_ANSWER_MAX_TOKENS = 300      # answers; Claude models count thinking toward this limit
+LLM_ANSWER_THINKING = "disabled" # Claude: no thinking before an answer (the group waits)
 LLM_CONTEXT_S = 120.0            # transcript seconds sent with an answer request
 TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 
@@ -130,8 +132,10 @@ C_SPEAK_TICK = 0.1               # s between rolls
 C_SPEAK_P = 0.10                 # probability of speaking at each roll
 C_CANDIDATE_MAX_AGE = 30.0       # s; older candidates are dropped
 C_LLM_TIMEOUT = 8.0              # s; runs in the background, nobody waits for it
-C_LLM_MAX_TOKENS = 600
-C_LLM_TEMPERATURE = 0.4
+C_LLM_MAX_TOKENS = 1500          # Claude counts its (hidden) thinking toward this limit;
+                                 # too low and the reply is cut off (stop_reason max_tokens)
+C_LLM_EFFORT = "low"             # Claude: low | medium | high; less effort = less thinking, faster
+C_LLM_TEMPERATURE = 0.4          # OpenAI-compatible endpoints only; Claude models get none
 C_MAX_TOPIC_WORDS = 6            # longer slot fillers are rejected
 C_MAX_CONCERN_WORDS = 14
 C_MAX_POINT_WORDS = 14          # template 4

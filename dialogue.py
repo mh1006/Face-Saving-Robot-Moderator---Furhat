@@ -45,7 +45,6 @@ def api_key(key_env=C.LLM_API_KEY_ENV):
 USER_AGENT = "furhat-moderator/1.0 (python)"
 REASONING_TOKENS = 400
 ANTHROPIC_VERSION = "2023-06-01"
-_no_temperature = set()          # Claude models that rejected the temperature parameter
 
 
 def is_anthropic(url):
@@ -64,28 +63,28 @@ def _post(url, payload, headers, timeout):
         raise RuntimeError(f"HTTP {e.code}: {body}") from None
 
 
-def _chat_anthropic(messages, url, model, key, timeout, temperature, max_tokens, meta):
+def _chat_anthropic(messages, url, model, key, timeout, max_tokens, meta, effort=None,
+                    thinking=None):
     """Claude Messages API. System messages go to the top-level `system` field.
-    There is no JSON mode here: the prompts ask for JSON and the parser finds it."""
+    There is no JSON mode here: the prompts ask for JSON and the parser finds it.
+    No temperature: newer Claude models reject sampling parameters. Thinking is on
+    by default and counts toward max_tokens; `effort` ("low", ...) sets how much
+    the model thinks, thinking="disabled" turns it off."""
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     turns = [{"role": m["role"], "content": m["content"]}
              for m in messages if m["role"] != "system"]
     payload = {"model": model, "max_tokens": max_tokens, "messages": turns}
     if system:
         payload["system"] = system
-    if temperature is not None and model not in _no_temperature:
-        payload["temperature"] = temperature
+    if effort:
+        payload["output_config"] = {"effort": effort}
+    if thinking:
+        payload["thinking"] = {"type": thinking}
     headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT,
                "anthropic-version": ANTHROPIC_VERSION}
     if key:
         headers["x-api-key"] = key
-    try:
-        data, rh = _post(url, payload, headers, timeout)
-    except RuntimeError as e:
-        if "HTTP 400" in str(e) and "temperature" in str(e) and "temperature" in payload:
-            _no_temperature.add(model)          # newer models may not accept it
-            return _chat_anthropic(messages, url, model, key, timeout, None, max_tokens, meta)
-        raise
+    data, rh = _post(url, payload, headers, timeout)
     if meta is not None:
         u = data.get("usage") or {}
         meta["usage"] = {"prompt_tokens": u.get("input_tokens"),
@@ -98,14 +97,17 @@ def _chat_anthropic(messages, url, model, key, timeout, temperature, max_tokens,
 
 
 def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
-         temperature=0.3, max_tokens=80, json_mode=False, meta=None):
+         temperature=0.3, max_tokens=80, json_mode=False, meta=None, effort=None,
+         thinking=None):
     """One request to the chat model; returns the reply text. Claude's Messages
     API if the URL is api.anthropic.com, otherwise an OpenAI-compatible chat
     endpoint. There, json_mode asks for a JSON object; if the endpoint rejects
     that option (HTTP 400) the request is repeated once without it. If `meta`
-    is a dict, the reply's token usage and rate-limit headers are stored in it."""
+    is a dict, the reply's token usage and rate-limit headers are stored in it.
+    effort / thinking apply to Claude only; temperature to the others only."""
     if is_anthropic(url):
-        return _chat_anthropic(messages, url, model, key, timeout, temperature, max_tokens, meta)
+        return _chat_anthropic(messages, url, model, key, timeout, max_tokens, meta,
+                               effort, thinking)
     payload = {"model": model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
     if "gpt-oss" in model:
@@ -260,7 +262,8 @@ class LlmResponder(Responder):
 
     def complete(self, messages):
         return chat(messages, self.url, self.model, self.key, self.timeout,
-                    temperature=0.3, max_tokens=80)
+                    temperature=0.3, max_tokens=C.LLM_ANSWER_MAX_TOKENS,
+                    thinking=C.LLM_ANSWER_THINKING)
 
     def reply(self, ctx):
         try:
@@ -572,7 +575,7 @@ class CandidateGenerator:
                 meta = {}
                 raw = chat(msgs, self.url, self.model, self.key, self.timeout,
                            temperature=C.C_LLM_TEMPERATURE, max_tokens=C.C_LLM_MAX_TOKENS,
-                           json_mode=True, meta=meta)
+                           json_mode=True, meta=meta, effort=C.C_LLM_EFFORT)
                 info["usage"], info["ratelimit"] = meta.get("usage"), meta.get("ratelimit")
                 if meta.get("stop_reason"):
                     info["stop_reason"] = meta["stop_reason"]   # "max_tokens" = reply cut off

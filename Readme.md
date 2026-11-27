@@ -93,6 +93,10 @@ replay a scripted discussion with
 
     python llm_test.py --c-script
 
+Haiku 5.5 thinks before it answers, and the thinking counts toward the output
+limit: candidates use `C_LLM_EFFORT = "low"` with `C_LLM_MAX_TOKENS = 1500`, answers
+use no thinking (`LLM_ANSWER_THINKING`). If the log says "CUT OFF", raise the limit.
+
 Groq (or any OpenAI-compatible endpoint) still works: set `LLM_URL`,
 `LLM_MODEL` and `LLM_API_KEY_ENV` as in the comment in `config.py`.
 
