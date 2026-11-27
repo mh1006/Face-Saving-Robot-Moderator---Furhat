@@ -31,7 +31,8 @@ import time
 
 import config as C
 import readchar
-from dialogue import Candidate, CandidateGenerator, Context, Transcript, Utterance, make_responder
+from dialogue import (Candidate, CandidateGenerator, Context, Transcript, Utterance, api_key,
+                      make_responder, render)
 from robot import FakeFurhat, FurhatAsr, FurhatRealtime, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
 
@@ -41,15 +42,17 @@ except ImportError:
     termios = None
 
 HELP = """
-Keys:  a/b/c policy     7/8/9 scenario     w warm-up   s start round   e end phase
+Keys:  a/b/c policy     {scenario_keys} scenario (scenarios/*.json)
+       w warm-up        s start round      e end phase
        1/2/3 topic      j/k/l member       r mark C credit (member + topic)
        f answer as if addressed (--responder)          x stop robot speech
        m calibrate seats (all members in view)         h help   q quit
        v (voiceprint mode) redo the introductions / voiceprint enrollment
 Policy C with C_MODE = "llm": the chat model fills the C templates every
-C_LLM_INTERVAL s; Furhat says one at random after C_GAP s since it last spoke,
-at the first SILENCE_BEFORE s of silence (keys j/k/l, 1/2/3, r not used by C).
-"""
+C_LLM_INTERVAL s; C_GAP s after Furhat last spoke, once the group has been silent
+for C_SPEAK_AFTER s, Furhat speaks with probability C_SPEAK_P every C_SPEAK_TICK s
+(keys j/k/l, 1/2/3, r not used by C).
+""".replace("{scenario_keys}", "/".join(sorted(C.SCENARIOS)))
 MEMBER_KEYS = "jkl"
 
 
@@ -84,7 +87,11 @@ class Session:
         self.c_last_request = 0.0
         self.c_last_heard = 0.0          # end time of the newest utterance already sent
         self.c_waiting_logged = False
-        self.c_said = set()              # C sentences already said in this round
+        self.c_said = set()              # Candidate.key of C sentences said in this round
+        self.c_last_variant = {}         # template -> wording index used last
+        self.c_next_roll = None          # time of the next speak/no-speak roll
+        self.c_roll_silence = 0.0        # start of the silence the rolls belong to
+        self.c_rolls = 0
         llm_log = os.path.basename(logfile).replace("session_", "llm_").replace(".csv", ".jsonl")
         self.generator = CandidateGenerator(self.log, os.path.join(C.LLM_LOG_DIR, llm_log))
 
@@ -231,6 +238,7 @@ class Session:
         self.c_last_heard = 0.0
         self.c_waiting_logged = False
         self.c_said = set()
+        self.c_next_roll = None
         if dropped:
             self.log("llm_pool_cleared", f"{dropped} candidates ({why})")
 
@@ -241,7 +249,8 @@ class Session:
                 or now - self.c_last_request < C.C_LLM_INTERVAL:
             return
         self.c_last_request = now
-        since = max(self.phase_start, now - C.LLM_CONTEXT_S)
+        since = self.phase_start if C.C_CONTEXT_S is None \
+            else max(self.phase_start, now - C.C_CONTEXT_S)
         history = self.transcript.recent(since=since)
         heard = [u for u in history if not u.robot and u.text]
         if not heard:
@@ -278,8 +287,8 @@ class Session:
                                   f"{len(cands)} usable, {len(info['rejected'])} rejected{tokens}")
         for r in info["rejected"]:
             self.log("llm_rejected", f"batch {info['batch']}: {r['reason']} | {r['item']}")
-        repeats = [c for c in cands if c.text.lower() in self.c_said]
-        cands = [c for c in cands if c.text.lower() not in self.c_said]
+        repeats = [c for c in cands if c.key in self.c_said]
+        cands = [c for c in cands if c.key not in self.c_said]
         for c in repeats:
             self.log("llm_rejected", f"batch {info['batch']}: already said in this round | {c.text}")
         for c in cands:
@@ -294,11 +303,10 @@ class Session:
         self.c_inflight = False
 
     def c_ready(self, now):
-        """C may speak: C_GAP s since Furhat last spoke and SILENCE_BEFORE s of
-        group silence. (Answers to the wake word do not wait for this.)"""
+        """C may start rolling: MIN_ELAPSED s into the round and C_GAP s since
+        Furhat last spoke. (Answers to the wake word do not wait for this.)"""
         return (now - self.phase_start >= C.MIN_ELAPSED
-                and now - self.last_robot_end >= C.C_GAP
-                and now - self.tracker.last_any_speech() >= C.SILENCE_BEFORE)
+                and now - self.last_robot_end >= C.C_GAP)
 
     def pick_candidate(self, now):
         """A random candidate (uniform), the group invite if there is none, or
@@ -324,26 +332,59 @@ class Session:
             return None, 0
         return Candidate(C.LINES["C_invite"], "fallback", {}, now), 0
 
-    def say_candidate(self, c, left):
-        self.log("C_say", f"template {c.template} (batch {c.batch}, "
-                          f"{time.time() - c.created:.1f} s old, {left} left): {c.text}")
-        self.c_said.add(c.text.lower())
-        if c.template in ("3", "4") and c.slots.get("name"):
+    def say_candidate(self, c, left, why=""):
+        if c.template == "fallback":
+            text, variant = c.text, None
+        else:
+            n = len(C.C_TEMPLATES[int(c.template)])
+            choices = [i for i in range(n) if i != self.c_last_variant.get(c.template)] or [0]
+            variant = random.choice(choices)
+            self.c_last_variant[c.template] = variant
+            text = render(c.template, c.slots, variant)
+            self.c_said.add(c.key)
+        self.log("C_say", f"template {c.template}"
+                          + (f" wording {variant + 1}" if variant is not None else "")
+                          + f" (batch {c.batch}, {time.time() - c.created:.1f} s old, {left} left"
+                          + (f", {why}" if why else "") + f"): {text}")
+        # look at the person addressed by name (template 4, and template 3's first
+        # wording); the nameless concern wordings do not single anyone out
+        if c.template in ("3", "4") and "{name}" in C.C_TEMPLATES[int(c.template)][variant]:
             self.robot.attend_participant(c.slots["name"])
-        done = self.robot.speak("C_llm", text=c.text)
+        done = self.robot.speak("C_llm", text=text)
         if done and c.template == "fallback":
             time.sleep(C.C_PAUSE)
 
     def tick_c(self, now, present):
-        """Main-loop step for C_MODE = "llm". Returns True if Furhat starts speaking."""
+        """Main-loop step for C_MODE = "llm". Returns True if Furhat starts speaking.
+        Once C may speak and the group has been silent for C_SPEAK_AFTER s, roll
+        every C_SPEAK_TICK s; each roll speaks with probability C_SPEAK_P. The
+        rolls go on until someone speaks (a new silence starts new rolls)."""
         if not (present and self.c_llm_active() and self.c_ready(now)):
+            self.c_next_roll = None
             return False
-        c, left = self.pick_candidate(now)
-        if not c:
+        last = self.tracker.last_any_speech()
+        silence = now - last
+        if silence < C.C_SPEAK_AFTER:
+            self.c_next_roll = None
             return False
-        self.last_intervention = now
-        self.run_async(self.say_candidate, c, left)
-        return True
+        if self.c_next_roll is None or last > self.c_roll_silence + 0.1:
+            self.c_roll_silence = last
+            self.c_next_roll = now
+            self.c_rolls = 0
+        while now >= self.c_next_roll:   # one roll per tick, catching up if the loop lagged
+            self.c_next_roll += C.C_SPEAK_TICK
+            self.c_rolls += 1
+            if random.random() >= C.C_SPEAK_P:
+                continue
+            c, left = self.pick_candidate(now)
+            if not c:                    # model still working on the first batch
+                return False
+            why = f"silence {silence:.1f} s, roll {self.c_rolls}"
+            self.c_next_roll = None
+            self.last_intervention = now
+            self.run_async(self.say_candidate, c, left, why)
+            return True
+        return False
 
     def context(self):
         who, t0 = self.addressed
@@ -586,9 +627,10 @@ def main():
     session.log("config", f"participants={participants} voice={args.voice} asr={asr_backend} "
                           f"responder={args.responder} c_mode={C.C_MODE} "
                           f"llm={C.LLM_MODEL}@{C.LLM_URL} key_env={C.LLM_API_KEY_ENV} "
-                          f"key_set={bool(os.environ.get(C.LLM_API_KEY_ENV))} "
-                          f"c_interval={C.C_LLM_INTERVAL} c_gap={C.C_GAP} "
-                          f"silence_before={C.SILENCE_BEFORE} "
+                          f"key_set={bool(api_key())} "
+                          f"c_interval={C.C_LLM_INTERVAL} c_context={C.C_CONTEXT_S} c_gap={C.C_GAP} "
+                          f"c_speak_after={C.C_SPEAK_AFTER} c_speak_tick={C.C_SPEAK_TICK} "
+                          f"c_speak_p={C.C_SPEAK_P} silence_before={C.SILENCE_BEFORE} "
                           f"window={C.WINDOW} min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
                           f"threshold={C.THRESHOLD} mute={C.MUTE_WHILE_ROBOT_SPEAKS} "
                           f"barge_in={C.BARGE_IN}")
@@ -724,7 +766,7 @@ def main():
                     print(f"   C/llm: {len(session.c_pool)} candidates, "
                           f"{'request running' if session.c_inflight else 'idle'}, "
                           f"next request in {max(0, C.C_LLM_INTERVAL - (now - session.c_last_request)):.0f} s, "
-                          f"may speak in {max(0, C.C_GAP - (now - session.last_robot_end)):.0f} s")
+                          f"may roll in {max(0, C.C_GAP - (now - session.last_robot_end)):.0f} s")
 
             # policy C / llm: background request every C_LLM_INTERVAL s (also while busy)
             session.schedule_llm(now)

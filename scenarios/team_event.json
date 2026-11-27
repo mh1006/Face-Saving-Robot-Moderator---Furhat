@@ -1,0 +1,31 @@
+{
+  "key": "7",
+  "name": "team_event",
+  "intro": "Your team is planning a day out. There are three plans: a boat trip, a cooking class, or an escape room. Please discuss and agree on one plan.",
+  "options": [
+    {
+      "id": "A",
+      "name": "the boat trip",
+      "description": ""
+    },
+    {
+      "id": "B",
+      "name": "the cooking class",
+      "description": ""
+    },
+    {
+      "id": "C",
+      "name": "the escape room",
+      "description": ""
+    }
+  ],
+  "topics": [
+    "the price",
+    "the date",
+    "the location"
+  ],
+  "facts": [
+    "The group needs to agree on one of the three plans.",
+    "Each plan has its own price, date and location."
+  ]
+}

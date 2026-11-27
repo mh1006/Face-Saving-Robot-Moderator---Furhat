@@ -1,15 +1,16 @@
 """
 Quick check of the chat-model API before an experiment (no robot, no mic).
 
-    python llm_test.py                 # endpoint / model from config.py
-    python llm_test.py --url http://localhost:11434/v1/chat/completions --model llama3.2
+    python llm_test.py                 # endpoint / model from config.py (Claude by default)
+    python llm_test.py --url https://api.groq.com/openai/v1/chat/completions \
+        --model openai/gpt-oss-120b --key-env GROQ_API_KEY
     python llm_test.py --c-script       # also replay a scripted 3-person discussion
-                                        # through policy C (one request per 15 s)
+                                        # through policy C (one request per C_LLM_INTERVAL s)
 
 Steps: key loaded? -> host resolves? -> TCP 443 reachable? -> one real chat
 request (prints the reply and the latency). Each failure prints the likely cause.
 With --c-script: every C_LLM_INTERVAL s of the script, the transcript so far
-(last LLM_CONTEXT_S s) goes to the model with the real policy-C prompt; the
+(the whole script, or the last C_CONTEXT_S s) goes to the model with the real policy-C prompt; the
 accepted and rejected candidates and the token usage are printed, and every
 request is saved to logs/llm_script_<time>.jsonl.
 """
@@ -17,6 +18,7 @@ request is saved to logs/llm_script_<time>.jsonl.
 import argparse
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -24,7 +26,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 import config as C
-from dialogue import USER_AGENT, CandidateGenerator, Utterance, api_key, chat
+from dialogue import ANTHROPIC_VERSION, USER_AGENT, CandidateGenerator, Utterance, api_key, chat, is_anthropic
 
 # ---- scripted discussion for --c-script ------------------------------------
 # Scenario "8" (splitting a course project), about 120 s, three members with
@@ -57,19 +59,20 @@ SCRIPT = [
 ]
 
 
-def run_c_script(url, model, fast=False):
+def run_c_script(url, model, key_env, fast=False):
     """Replay SCRIPT through the real policy-C generator, one request per
     C_LLM_INTERVAL s of script time (and of real time unless fast)."""
     os.makedirs("logs", exist_ok=True)
     path = os.path.join("logs", f"llm_script_{time.strftime('%Y%m%d_%H%M%S')}.jsonl")
-    gen = CandidateGenerator(print, path, url=url, model=model)
+    gen = CandidateGenerator(print, path, url=url, model=model, key_env=key_env)
     step_s = C.C_LLM_INTERVAL
     n_steps = int(max(t for t, _, _ in SCRIPT) // step_s) + 1
     totals = {"in": 0, "out": 0, "ok": 0, "rej": 0, "err": 0}
     by_template = {}
     print(f"\n[C] scripted discussion ({C.SCENARIOS[SCRIPT_SCENARIO]['name']}): "
           f"{len(SCRIPT)} lines, request every {step_s:.0f} s, "
-          f"last {C.LLM_CONTEXT_S:.0f} s of transcript per request"
+          + ("whole transcript" if C.C_CONTEXT_S is None
+             else f"last {C.C_CONTEXT_S:.0f} s of transcript") + " per request"
           + ("" if fast else f" (takes about {n_steps * step_s / 60:.0f} min)"))
     last_heard = -1.0
     for k in range(1, n_steps + 1):
@@ -79,7 +82,7 @@ def run_c_script(url, model, fast=False):
         history, new = [], []
         for t, who, text in SCRIPT:
             t1 = t + 0.35 * len(text.split())   # rough speaking time
-            if t1 > t_now or t1 < t_now - C.LLM_CONTEXT_S:
+            if t1 > t_now or (C.C_CONTEXT_S is not None and t1 < t_now - C.C_CONTEXT_S):
                 continue
             history.append(Utterance(who, base + t, base + t1, text, "round", "script",
                                      robot=(who == "Furhat")))
@@ -124,11 +127,14 @@ def run_c_script(url, model, fast=False):
     print(f"    every prompt and reply: {path}")
 
 HINTS = {
-    "401": "the key is wrong or revoked: check api_keys.py (no spaces, whole key)",
+    "401": "the key is wrong or revoked: check api_keys.py (no spaces, whole key, "
+           "the variable named like LLM_API_KEY_ENV)",
+    "credit balance": "the Claude organization has no credit left (Console > Billing)",
+    "529": "Claude is overloaded right now: try again in a minute",
     "403": "blocked before reaching the model. 'error code: 1010' = Cloudflare refused "
            "the client signature; other 403s = network/region block (try a phone hotspot)",
     "404": "wrong URL or model name: check LLM_URL / LLM_MODEL in config.py",
-    "429": "rate limit: wait a minute, or raise C_LLM_INTERVAL",
+    "429": "rate limit or monthly spend limit: wait a minute, or raise C_LLM_INTERVAL",
     "timed out": "no answer in time: firewall or captive portal on this network "
                  "(eduroam / lab LAN), or the service is slow; try a phone hotspot",
     "CERTIFICATE": "TLS intercepted (proxy / antivirus / campus firewall); try a phone hotspot",
@@ -144,9 +150,15 @@ def hint(err):
 
 
 def list_models(url, key):
-    """GET .../models next to .../chat/completions."""
-    req = urllib.request.Request(url.rsplit("/chat/completions", 1)[0] + "/models",
-                                 headers={"Authorization": f"Bearer {key}", "User-Agent": USER_AGENT})
+    """GET .../models next to .../chat/completions (or .../messages for Claude)."""
+    if is_anthropic(url):
+        req = urllib.request.Request(url.rsplit("/messages", 1)[0] + "/models",
+                                     headers={"x-api-key": key, "User-Agent": USER_AGENT,
+                                              "anthropic-version": ANTHROPIC_VERSION})
+    else:
+        req = urllib.request.Request(url.rsplit("/chat/completions", 1)[0] + "/models",
+                                     headers={"Authorization": f"Bearer {key}",
+                                              "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             ids = sorted(m["id"] for m in json.load(r)["data"])
@@ -165,6 +177,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default=C.LLM_URL)
     ap.add_argument("--model", default=C.LLM_MODEL)
+    ap.add_argument("--key-env", default=C.LLM_API_KEY_ENV,
+                    help="name of the key in api_keys.py / the environment")
     ap.add_argument("--timeout", type=float, default=15.0)
     ap.add_argument("--c-script", action="store_true",
                     help="after the checks, replay a scripted discussion through policy C")
@@ -173,16 +187,17 @@ def main():
     args = ap.parse_args()
     host = urlparse(args.url).hostname
     local = host in ("localhost", "127.0.0.1")
-    print(f"endpoint {args.url}\nmodel    {args.model}")
+    print(f"endpoint {args.url}\nmodel    {args.model}\nAPI      "
+          f"{'Claude Messages API' if is_anthropic(args.url) else 'OpenAI-compatible'}")
 
     step(1, "API key")
-    key = api_key()
+    key = api_key(args.key_env)
     if key:
         print(f"   ok: {key[:4]}...{key[-4:]} ({len(key)} chars)")
     elif local:
         print("   none (not needed for a local server)")
     else:
-        print("   MISSING: put LLM_API_KEY = \"...\" in api_keys.py")
+        print(f"   MISSING: put {args.key_env} = \"...\" in api_keys.py")
         sys.exit(1)
     proxies = {k: v for k, v in urllib.request.getproxies().items() if k in ("http", "https")}
     if proxies:
@@ -220,7 +235,8 @@ def main():
         js = chat([{"role": "user", "content": 'Return {"greeting": "<one short hello>"} as JSON.'}],
                   args.url, args.model, key, args.timeout, max_tokens=C.C_LLM_MAX_TOKENS,
                   json_mode=True)
-        json.loads(js)
+        m = re.search(r"\{.*\}", js, re.S)        # Claude has no JSON mode; the parser
+        json.loads(m.group(0) if m else js)      # finds the object, as here
         print(f"   JSON mode (policy C): ok, {time.time() - t:.2f} s: {js}")
     except Exception as e:
         err = f"{type(e).__name__}: {e}"
@@ -232,7 +248,7 @@ def main():
         print(f"   note: slower than LLM_TIMEOUT ({C.LLM_TIMEOUT} s); answers would fall back")
     print("\nAll good: the moderator can use the chat model on this network.")
     if args.c_script:
-        run_c_script(args.url, args.model, fast=args.fast)
+        run_c_script(args.url, args.model, args.key_env, fast=args.fast)
 
 
 if __name__ == "__main__":

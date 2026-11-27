@@ -13,6 +13,9 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 | `mic_client.py` | runs on an extra laptop, sends one participant's voice activity over UDP |
 | `robot.py` | Furhat Realtime API client, robot wrapper (speech, barge-in stop, seat mapping, gaze, nod) and Furhat ASR |
 | `moderator.py` | main loop: phases, policies A/B/C, experimenter keys, CSV log |
+| `dialogue.py` | transcript, answers when addressed, policy C candidates from the chat model |
+| `llm_test.py` | checks the chat-model connection; `--c-script` replays a discussion through policy C |
+| `scenarios/*.json` | one file per discussion task |
 | `furhat_testing.py` | earlier single-user prototype |
 
 ### Setup
@@ -51,34 +54,52 @@ the chosen security level requires a key on the local network, put it in
     # find microphone device indices
     python moderator.py --list-devices
 
+### Scenarios
+
+One JSON file per scenario in `scenarios/` (example: `scenarios/course_project.json`):
+`key` (the experimenter key, one digit other than 1/2/3), `name`, `intro` (what
+Furhat says at the start of the round), `options` (id, name, description; sent
+to the chat model), `facts` (fallback answers when Furhat is addressed) and,
+optionally, `topics` (keys 1/2/3 in `--c-mode rules`). Role cards and scores are
+never in these files: Furhat must not know anyone's hidden preferences.
+
 ### Policy C with a chat model (lab 1)
 
 With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
 
-* every `C_LLM_INTERVAL` s (15) during a round in policy C, the round's
+* every `C_LLM_INTERVAL` s (5) during a round in policy C, the whole round's
   transcript goes to the chat model in the background (skipped if nothing new
   was recognized); the model fills the slots of `C_TEMPLATES` and returns JSON;
-  the program checks each slot (participant name who actually spoke, word
-  limits) and builds the sentences;
-* `C_GAP` s (15) after Furhat last finished speaking, at the first
-  `SILENCE_BEFORE` s (1) of group silence, Furhat says one candidate picked
-  uniformly at random; with no candidate it says the group invite;
-* answers to the wake word are not delayed by `C_GAP`; policy A says nothing
-  else, policy B is unchanged.
+  the program checks each slot (a participant who actually spoke, the quote
+  found in that person's lines after expanding contractions, word limits, no
+  names in a concern) and drops anything already said in the round;
+* each new non-empty batch replaces the candidates; Furhat picks one uniformly
+  at random and says it in one of the template's five wordings (not the one it
+  used last time);
+* `C_GAP` s (10) after Furhat last finished speaking and after `C_SPEAK_AFTER` s
+  (1) of group silence, Furhat rolls every `C_SPEAK_TICK` s (0.1) and speaks with
+  probability `C_SPEAK_P` (0.10) per roll, until someone speaks; with no
+  candidate it says the group invite;
+* when someone says "Furhat", the chat model answers in one or two neutral
+  sentences (`RESPONDER = "llm"`, all policies); this does not wait for `C_GAP`.
 
-The default model is Groq's free tier (`llama-3.3-70b-versatile`). Create a key
-at console.groq.com (API Keys > Create API Key) and put it in an environment
-variable, not in the code:
+The default model is Claude Haiku 5.5 over the Claude API. Create a key in the
+Claude Console (API keys) and put it in `api_keys.py`, which git ignores:
 
-    # Windows PowerShell (open a new terminal afterwards)
-    setx GROQ_API_KEY "gsk_..."
-    # Linux / macOS
-    export GROQ_API_KEY="gsk_..."
+    ANTHROPIC_API_KEY = "sk-ant-..."
+
+or in an environment variable of the same name. Check the connection and
+replay a scripted discussion with
+
+    python llm_test.py --c-script
+
+Groq (or any OpenAI-compatible endpoint) still works: set `LLM_URL`,
+`LLM_MODEL` and `LLM_API_KEY_ENV` as in the comment in `config.py`.
 
 Every request (prompt, raw reply, accepted and rejected candidates, latency,
 errors) is written to `logs/llm_<session>.jsonl`; the session CSV has the
 `llm_*` and `C_say` events. The transcript is sent to an external service:
-tell participants, or use a local model (Ollama URL in `config.py`).
+tell participants.
 
 At start-up the moderator waits up to `SEAT_WAIT_S` for all members to be in
 view and maps faces to names (left to right as seen from the robot, order of

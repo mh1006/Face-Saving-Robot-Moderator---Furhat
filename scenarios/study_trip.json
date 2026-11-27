@@ -1,0 +1,15 @@
+{
+  "key": "9",
+  "name": "study_trip",
+  "intro": "Your class is choosing a study trip. There are three destinations. Please discuss and agree on one.",
+  "options": [],
+  "topics": [
+    "the cost",
+    "the travel time",
+    "the program"
+  ],
+  "facts": [
+    "The group needs to agree on one destination.",
+    "Each destination has its own cost, travel time and program."
+  ]
+}

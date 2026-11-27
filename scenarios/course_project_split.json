@@ -1,0 +1,15 @@
+{
+  "key": "8",
+  "name": "course_project_split",
+  "intro": "Your group must split a course project. There are three ways to divide the work. Please discuss and agree on one.",
+  "options": [],
+  "topics": [
+    "the workload",
+    "the deadline",
+    "the grading"
+  ],
+  "facts": [
+    "The group needs to agree on one way to divide the work.",
+    "Each option divides the tasks differently."
+  ]
+}

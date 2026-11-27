@@ -10,6 +10,8 @@ Responder  : turns a Context (transcript, shares, scenario, ...) into one line
 CandidateGenerator : policy C with a chat model (config.C_MODE = "llm"): the
              model fills the slots of config.C_TEMPLATES from the transcript;
              the program checks every slot and builds the sentences.
+chat()     : one request to Claude's Messages API (api.anthropic.com) or to any
+             OpenAI-compatible chat endpoint (Groq, OpenAI, Ollama).
 """
 
 import csv
@@ -26,24 +28,84 @@ import config as C
 
 
 def api_key(key_env=C.LLM_API_KEY_ENV):
-    """Key from api_keys.py (git-ignored), else from the environment."""
+    """Key from api_keys.py (git-ignored), else from the environment.
+    In api_keys.py the variable is named like the environment variable
+    (ANTHROPIC_API_KEY = "..."); the older LLM_API_KEY still counts as the
+    Groq key."""
     try:
-        from api_keys import LLM_API_KEY
+        import api_keys
     except ImportError:
-        LLM_API_KEY = ""
-    return LLM_API_KEY.strip() or os.environ.get(key_env, "")
+        api_keys = None
+    key = str(getattr(api_keys, key_env, "") or "").strip()
+    if not key and key_env == "GROQ_API_KEY":
+        key = str(getattr(api_keys, "LLM_API_KEY", "") or "").strip()
+    return key or os.environ.get(key_env, "").strip()
 
 
 USER_AGENT = "furhat-moderator/1.0 (python)"
 REASONING_TOKENS = 400
+ANTHROPIC_VERSION = "2023-06-01"
+_no_temperature = set()          # Claude models that rejected the temperature parameter
+
+
+def is_anthropic(url):
+    return "anthropic.com" in url or url.rstrip("/").endswith("/v1/messages")
+
+
+def _post(url, payload, headers, timeout):
+    """POST JSON; returns (parsed reply, response headers) or raises
+    RuntimeError("HTTP <code>: <body>")."""
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r), r.headers
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"HTTP {e.code}: {body}") from None
+
+
+def _chat_anthropic(messages, url, model, key, timeout, temperature, max_tokens, meta):
+    """Claude Messages API. System messages go to the top-level `system` field.
+    There is no JSON mode here: the prompts ask for JSON and the parser finds it."""
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    turns = [{"role": m["role"], "content": m["content"]}
+             for m in messages if m["role"] != "system"]
+    payload = {"model": model, "max_tokens": max_tokens, "messages": turns}
+    if system:
+        payload["system"] = system
+    if temperature is not None and model not in _no_temperature:
+        payload["temperature"] = temperature
+    headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT,
+               "anthropic-version": ANTHROPIC_VERSION}
+    if key:
+        headers["x-api-key"] = key
+    try:
+        data, rh = _post(url, payload, headers, timeout)
+    except RuntimeError as e:
+        if "HTTP 400" in str(e) and "temperature" in str(e) and "temperature" in payload:
+            _no_temperature.add(model)          # newer models may not accept it
+            return _chat_anthropic(messages, url, model, key, timeout, None, max_tokens, meta)
+        raise
+    if meta is not None:
+        u = data.get("usage") or {}
+        meta["usage"] = {"prompt_tokens": u.get("input_tokens"),
+                         "completion_tokens": u.get("output_tokens")}
+        meta["ratelimit"] = {k.lower(): v for k, v in rh.items()
+                             if k.lower().startswith("anthropic-ratelimit")}
+        meta["stop_reason"] = data.get("stop_reason")
+    return "".join(b.get("text", "") for b in data.get("content", [])
+                   if b.get("type") == "text").strip()
 
 
 def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEOUT,
          temperature=0.3, max_tokens=80, json_mode=False, meta=None):
-    """One request to an OpenAI-compatible chat endpoint; returns the reply text.
-    With json_mode the endpoint is asked for a JSON object; if it rejects that
-    option (HTTP 400) the request is repeated once without it. If `meta` is a
-    dict, the reply's token usage and rate-limit headers are stored in it."""
+    """One request to the chat model; returns the reply text. Claude's Messages
+    API if the URL is api.anthropic.com, otherwise an OpenAI-compatible chat
+    endpoint. There, json_mode asks for a JSON object; if the endpoint rejects
+    that option (HTTP 400) the request is repeated once without it. If `meta`
+    is a dict, the reply's token usage and rate-limit headers are stored in it."""
+    if is_anthropic(url):
+        return _chat_anthropic(messages, url, model, key, timeout, temperature, max_tokens, meta)
     payload = {"model": model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
     if "gpt-oss" in model:
@@ -71,6 +133,16 @@ def chat(messages, url=C.LLM_URL, model=C.LLM_MODEL, key="", timeout=C.LLM_TIMEO
             return chat(messages, url, model, key, timeout, temperature, max_tokens, False,
                         meta)
         raise RuntimeError(f"HTTP {e.code}: {body}") from None
+
+
+def options_text(scenario):
+    """The scenario's options as prompt lines ("" if it lists none)."""
+    opts = scenario.get("options") or []
+    if not opts:
+        return ""
+    lines = [f"  {o['id']}. {o['name']}" + (f": {o['description']}" if o.get("description") else "")
+             for o in opts]
+    return "Options the group chooses from:\n" + "\n".join(lines) + "\n"
 
 
 @dataclass
@@ -176,7 +248,8 @@ class LlmResponder(Responder):
         sc = ctx.scenario
         # Speaking shares are not sent: the answer rule runs in every policy and
         # must not tell anyone that they have been quiet.
-        situation = (f"Task: {sc['intro']}\nNeutral facts: {' '.join(sc['facts'])}\n"
+        situation = (f"Task: {sc['intro']}\n{options_text(sc)}"
+                     f"Neutral facts: {' '.join(sc['facts'])}\n"
                      f"Participants: {', '.join(ctx.participants)}.")
         talk = Transcript.format(ctx.history) or "(nothing recognized yet)"
         ask = (f"{ctx.addressed_by or 'Someone'} said to you: \"{ctx.addressed_text}\""
@@ -207,11 +280,28 @@ def make_responder(name=C.RESPONDER):
 
 @dataclass
 class Candidate:
-    text: str             # exactly what Furhat will say
-    template: str         # "1", "2", "3", or "fallback"
+    text: str             # what Furhat would say (first wording; the moderator may
+                          # pick another wording of the same template when it speaks)
+    template: str         # "1".."4", or "fallback"
     slots: dict
     created: float        # when the model's reply arrived
     batch: int = 0
+
+    @property
+    def key(self):
+        """Identity for 'already said': the template and its slot values, not
+        the wording (one point must not come back in another wording)."""
+        return candidate_key(self.template, self.slots)
+
+
+def candidate_key(template, slots):
+    vals = [str(slots[k]).lower() for k in sorted(slots) if k != "quote"]
+    return f"{template}|" + "|".join(" ".join(_words(v)) for v in vals)
+
+
+def render(template, slots, variant=0):
+    """Fill one wording of a C template. template: "1".."4"."""
+    return C.C_TEMPLATES[int(template)][variant].format(**slots)
 
 
 def _clean(value, max_words):
@@ -231,11 +321,32 @@ def _clean(value, max_words):
     return text, None
 
 
+# Quote check: both the quote and the person's utterances are normalized the
+# same way, so "it's" and "it is" (or a curly apostrophe) compare equal.
+_APOSTROPHES = str.maketrans({"’": "'", "‘": "'", "ʼ": "'", "`": "'"})
+_IRREGULAR = {"can't": "can not", "cannot": "can not", "won't": "will not",
+              "shan't": "shall not", "ain't": "is not", "let's": "let us",
+              "y'all": "you all", "o'clock": "oclock"}
+_SUFFIXES = [("n't", " not"), ("'re", " are"), ("'m", " am"), ("'ve", " have"),
+             ("'ll", " will"), ("'d", " would"), ("'s", " is")]
 _WORD = re.compile(r"[a-z0-9']+")
 
 
+def _expand(word):
+    if word in _IRREGULAR:
+        return _IRREGULAR[word]
+    for suf, full in _SUFFIXES:
+        if word.endswith(suf) and len(word) > len(suf):
+            return word[:-len(suf)] + full
+    return word
+
+
 def _words(text):
-    return _WORD.findall(text.lower())
+    """Lower-case words with contractions expanded: "It's" -> ["it", "is"]."""
+    out = []
+    for w in _WORD.findall(text.lower().translate(_APOSTROPHES)):
+        out.extend(_expand(w.strip("'")).split())
+    return [w for w in out if w]
 
 
 def _quote_found(quote, utterances):
@@ -263,8 +374,9 @@ class CandidateGenerator:
         "You help Furhat, a social robot, moderate a small group that discusses a "
         "decision task. Fill in sentence templates using ONLY things the participants "
         "actually said in the transcript. Reply with a JSON object and nothing else.\n\n"
-        "Templates (the program inserts your slot values):\n"
-        + "".join(f"  {k}: \"{v}\"\n" for k, v in C.C_TEMPLATES.items()) + "\n"
+        "Templates (the program inserts your slot values and may use another wording "
+        "with the same slots):\n"
+        + "".join(f"  {k}: \"{v[0]}\"\n" for k, v in C.C_TEMPLATES.items()) + "\n"
         "When to use each template:\n"
         "- 1 (credit a point): a participant raised a concrete idea, argument or piece of "
         "information. name = that participant.\n"
@@ -280,31 +392,43 @@ class CandidateGenerator:
         "to judge it: \"maybe we could do something outdoors\", \"I have an idea for the "
         "budget\", \"there is this place I know\". NOT for concerns (use 3) and NOT for "
         "clear, specific proposals such as \"let's take the boat trip on Saturday\" (use 1).\n\n"
+        "The transcript:\n"
+        "- It comes from automatic speech recognition and can contain recognition errors. "
+        "Never base a candidate on a line that is garbled, does not make sense, or is a "
+        "fragment whose meaning is unclear; skip such lines.\n"
+        "- It covers the whole round. Prefer the most recent turns; use older turns mainly "
+        "as background.\n"
+        "- Lines by Furhat are what the robot already said. Never return a candidate that "
+        "repeats or is close in meaning to something Furhat already said, for example the "
+        "same person's same point, the same concern, or a summary of the same topics.\n\n"
         "Slot rules:\n"
         "- name: exactly one of the participant names given, the person who said it. "
         "Never the speaker '?' (unknown) or Furhat.\n"
         "- quote (templates 1, 3 and 4): the words from that person's transcript line that "
         "the candidate is based on, copied exactly, 3-20 words.\n"
-        "- topic: a short noun phrase of 1-6 words, e.g. \"the price\".\n"
+        "- topic: a short noun phrase of 1-6 words, e.g. \"the price\". If it is one of "
+        "the options, use the option's name.\n"
         "- topics: a list of 2-4 short noun phrases (1-6 words each) for what the group "
         "has discussed so far.\n"
         "- concern: a short clause of at most 14 words stating the concern in the third "
-        "person, about the option, without a leading 'that', e.g. \"the boat trip may be "
-        "too expensive\". Never start it with 'you' or 'I', never restate a wish or a "
-        "reason for liking something.\n"
-        "- point (template 4): a short clause of at most 14 words restating the vague "
-        "thing, without a leading 'that', e.g. \"the group could do something "
-        "outdoors\" or \"you have an idea for the budget\".\n"
-        "- Prefer recent turns. Do not invent points, concerns, opinions or facts. Skip a "
-        "template the transcript does not support; returning only template 2 is fine. "
-        "Return at least one candidate; several for the same template are allowed.\n\n"
+        "person, without a leading 'that', e.g. \"the boat trip may be too expensive\". "
+        "Phrase it about the option or the plan, never about a person: no names, nothing "
+        "about anyone's skills, feelings or character (\"the testing involves a lot of "
+        "presenting\", not \"Leo is not good at presenting\"). Never start it with 'you', "
+        "'I' or 'we', never restate a wish or a reason for liking something.\n"
+        "- point (template 4): a noun phrase of at most 14 words naming the vague thing, "
+        "e.g. \"doing something outdoors\" or \"your idea for the budget\" (it follows "
+        "\"could you say more about\").\n"
+        "- Do not invent points, concerns, opinions or facts. Skip a template the "
+        "transcript does not support; returning only template 2 is fine. Return at least "
+        "one candidate; several for the same template are allowed.\n\n"
         "Format: {\"candidates\": [{\"template\": 1, \"name\": \"Alex\", \"quote\": "
         "\"we could do the cooking class on Friday\", \"topic\": \"the cooking class\"}, "
         "{\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
         "{\"template\": 3, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
         "away\", \"concern\": \"the escape room may be too far away\"}, "
         "{\"template\": 4, \"name\": \"Alex\", \"quote\": \"maybe we could do something "
-        "outdoors\", \"point\": \"the group could do something outdoors\"}]}"
+        "outdoors\", \"point\": \"doing something outdoors\"}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -326,7 +450,7 @@ class CandidateGenerator:
                 continue
             who = C.ROBOT_LABEL if u.robot else u.speaker
             lines.append(f"[{u.t1 - now:+.0f}s] {who}: {u.text}")
-        user = (f"Task given to the group: {scenario['intro']}\n"
+        user = (f"Task given to the group: {scenario['intro']}\n{options_text(scenario)}"
                 f"Participants: {', '.join(participants)}\n\n"
                 "Transcript (seconds relative to now; speaker '?' = not identified):\n"
                 + "\n".join(lines) + "\n\nReturn the JSON object now.")
@@ -358,11 +482,13 @@ class CandidateGenerator:
             text, slots, why = self._build(item, names, spoke)
             if why:
                 rejected.append({"item": item, "reason": why})
-            elif text.lower() in seen:
+                continue
+            c = Candidate(text, str(item["template"]), slots, now, self.batches)
+            if c.key in seen:
                 rejected.append({"item": item, "reason": "duplicate"})
             else:
-                seen.add(text.lower())
-                out.append(Candidate(text, str(item["template"]), slots, now, self.batches))
+                seen.add(c.key)
+                out.append(c)
         return out, rejected
 
     def _build(self, item, names, spoke):
@@ -399,6 +525,11 @@ class CandidateGenerator:
             if re.match(r"(?i)^(you|your|i|i'm|i'd|we|my)\b", slots["concern"]):
                 return None, None, (f"concern '{slots['concern']}' is not in the third "
                                     "person (restates the speaker, not a concern)")
+            named = [n for n in names.values()
+                     if n.lower() in _words(slots["concern"])]
+            if named:
+                return None, None, (f"concern '{slots['concern']}' names {named[0]} "
+                                    "(must be about the option, not a person)")
         elif tid == 4:
             slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
             if why:
@@ -418,7 +549,7 @@ class CandidateGenerator:
                     topics.append(t)
             topics = topics[:C.C_MAX_TOPICS]
             slots["topics"] = _join(topics)
-        return C.C_TEMPLATES[tid].format(**slots), slots, None
+        return render(tid, slots), slots, None
 
     def generate(self, participants, scenario, history, phase="", policy=""):
         """Blocking. Returns (candidates, info); info is what was logged."""
@@ -443,6 +574,8 @@ class CandidateGenerator:
                            temperature=C.C_LLM_TEMPERATURE, max_tokens=C.C_LLM_MAX_TOKENS,
                            json_mode=True, meta=meta)
                 info["usage"], info["ratelimit"] = meta.get("usage"), meta.get("ratelimit")
+                if meta.get("stop_reason"):
+                    info["stop_reason"] = meta["stop_reason"]   # "max_tokens" = reply cut off
                 info["raw"] = raw
                 cands, info["rejected"] = self.parse(raw, participants, spoke)
             except Exception as e:

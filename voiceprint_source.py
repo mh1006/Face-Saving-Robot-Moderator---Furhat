@@ -73,7 +73,7 @@ class VoiceprintSource:
                 break
             if got >= C.ENROLL_MIN and tail >= C.ENROLL_END_PAUSE + 1.0:
                 break
-            if elapsed >= C.ENROLL_MAX and (tail >= 0.6 or elapsed >= C.ENROLL_MAX + 15):
+            if elapsed >= C.ENROLL_MAX and (tail >= C.ENROLL_MAX_PAUSE or elapsed >= C.ENROLL_MAX + 15):
                 break
             if asked and got < C.ENROLL_MIN and tail >= C.ENROLL_ASK_PAUSE + 4.0:
                 break
