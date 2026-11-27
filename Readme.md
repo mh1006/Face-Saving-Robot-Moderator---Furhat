@@ -16,6 +16,7 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 | `dialogue.py` | transcript, answers when addressed, policy C candidates from the chat model |
 | `llm_test.py` | checks the chat-model connection; `--c-script` replays a discussion through policy C |
 | `scenarios/*.json` | one file per discussion task |
+| `c_sim.py`, `sim_scripts/` | runs policy C (real chat model, simulated clock) on a scripted discussion |
 | `furhat_testing.py` | earlier single-user prototype |
 
 ### Setup
@@ -65,8 +66,10 @@ the chosen security level requires a key on the local network, put it in
 4. Policy (`c` or `a`), scenario key (`1` club activity, `2` restaurant), then
    `s`: Furhat reads the scenario's intro and the round starts. The policy is A
    after start-up, so choose it before `s`.
-5. `e` when the group has agreed; the round also stops by itself after
-   `ROUND_S` (10 min; the intro says six minutes).
+5. `e` when the group has agreed (Furhat: "Thank you for the discussion."); the
+   round also stops by itself after `ROUND_S` (10 min; the intro says six
+   minutes; Furhat: "Time is up. ..."). During a round the policy and scenario
+   keys are ignored.
 6. Questionnaire; then step 4 with the other policy and scenario. `q` quits.
 
 ### Scenarios

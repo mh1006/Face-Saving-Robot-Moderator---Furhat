@@ -153,12 +153,20 @@ class Session:
         if not vp.enrolled:
             self.log("enroll_incomplete", "press v (idle) to redo the introductions")
 
-    def end_phase(self, say=True):
-        self.log("phase_end", f"{self.phase} after {time.time() - self.phase_start:.0f} s")
+    def end_phase(self, say=True, timeout=False):
+        """End the round: "time_up" when ROUND_S ran out, "thanks" when the
+        experimenter ends it (key e). A sentence Furhat is saying is cut off
+        first, and a pending answer is dropped."""
+        self.log("phase_end", f"{self.phase} after {time.time() - self.phase_start:.0f} s"
+                              + (" (time limit)" if timeout else ""))
         was_round = self.phase == "round"
         self.phase = "idle"
+        self.answer_requested = False
+        if self.busy:
+            self.robot.stop("round ended")
+            self.worker.join(timeout=5)
         if say and was_round:
-            self.run_async(self.robot.speak, "time_up")
+            self.run_async(self.robot.speak, "time_up" if timeout else "thanks")
 
     # ---- plan -----------------------------------------------------------------
     def choose_target(self, now):
@@ -266,6 +274,11 @@ class Session:
             self.log("llm_error", f"{type(e).__name__}: {e}")
             self.c_inflight = False
             return
+        self.accept_batch(cands, info, policy)
+
+    def accept_batch(self, cands, info, policy):
+        """Log a reply from the model and, if it has new candidates, make them
+        the pool (c_sim.py calls this at the simulated arrival time)."""
         if info["error"]:
             self.log("llm_error", f"batch {info['batch']} after {info['latency_s']:.1f} s: "
                                   f"{info['error']}")
@@ -387,7 +400,7 @@ class Session:
         return Context(participants=self.participants, phase=self.phase, policy=self.policy,
                        scenario=C.SCENARIOS[self.scenario],
                        shares=self.tracker.shares(time.time(), start),
-                       history=self.transcript.recent(C.LLM_CONTEXT_S),
+                       history=self.transcript.recent(C.LLM_CONTEXT_S, since=start),
                        addressed_by=who, addressed_text=asked)
 
     def answer_ready(self, now):
@@ -413,6 +426,10 @@ class Session:
         topics = C.SCENARIOS[self.scenario]["topics"]
         if self.enrolling and k in "wsev":
             self.log("key_ignored", f"{k}: introductions still running, wait for 'voiceprints'")
+            return True
+        if self.phase == "round" and (k in "abc" or k in C.SCENARIOS):
+            self.log("key_ignored", f"{k}: policy and scenario are fixed during a round "
+                                    "(press e to end it first)")
             return True
         if k in "abc":
             self.policy = k.upper()
@@ -743,7 +760,7 @@ def main():
             if session.phase != "idle":
                 limit = C.ROUND_S
                 if now - session.phase_start > limit and not session.busy:
-                    session.end_phase()
+                    session.end_phase(timeout=True)
 
             # status
             if now - last_status > 5:
