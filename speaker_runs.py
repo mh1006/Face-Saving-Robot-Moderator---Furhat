@@ -5,8 +5,8 @@ While a segment is spoken, one voiceprint label is measured every SPK_HOP s on
 the last SPK_WIN s of audio. A label is one of:
     a participant name    the window matched that person clearly
     "?"                   unsure: 0.20-0.30, or two people about equally close
-    "x"                   outsider: below SPK_OUTSIDER_SCORE, the experimenter,
-                          or Furhat's own voice
+    "x"                   outsider: below SPK_OUTSIDER_SCORE (a bystander, the
+                          experimenter), or Furhat's own voice
 When the segment ends, runs() turns the labels into runs that cover the
 segment, and lines() cuts Whisper's words into one line per run.
 

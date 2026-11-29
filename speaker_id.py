@@ -108,7 +108,7 @@ class VoiceProfiles:
         """One measurement -> (label, best, score, margin): label is a
         participant name, "?" (unsure: between outsider_score and min_score, or
         two people about equally close) or "x" (outsider: below outsider_score,
-        or clearly one of `outsiders`, e.g. the experimenter or Furhat)."""
+        or clearly one of `outsiders`, e.g. Furhat's own voice)."""
         label, s1, margin, _ = self.decide(scores)
         best = max(scores, key=scores.get) if scores else "?"
         if s1 < outsider_score or label in outsiders:

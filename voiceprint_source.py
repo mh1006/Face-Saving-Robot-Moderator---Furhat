@@ -56,7 +56,7 @@ class VoiceprintSource:
 
     @property
     def outsiders(self):
-        return (C.ROBOT_LABEL, C.MODERATOR_LABEL)
+        return (C.ROBOT_LABEL,)
 
     @property
     def enrolled(self):

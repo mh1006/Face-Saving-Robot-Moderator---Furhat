@@ -146,10 +146,6 @@ class Session:
             speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more", name=name))
             vp.enroll(name, speech)
         self.robot.attend_closest()
-        if C.ENROLL_MODERATOR:           # the experimenter's voice: recognised and dropped
-            self.log("enroll_turn", C.MODERATOR_LABEL)
-            self.robot.speak("enroll_moderator")
-            vp.enroll(C.MODERATOR_LABEL, vp.record_turn(ask_more=lambda: None))
         vp.enroll_robot(lambda: self.robot.speak("enroll_done"))
         vp.report()
         if C.SAVE_VOICEPRINTS:

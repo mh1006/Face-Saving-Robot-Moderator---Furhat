@@ -51,9 +51,7 @@ SEGMENT_END_SILENCE = 0.6        # s of silence that ends an utterance
 SPK_WIN = 1.5                    # s of audio per measurement
 SPK_HOP = 0.5                    # s between measurements
 SPK_MIN_RUN = 3                  # shorter runs of one label are treated as unsure
-SPK_OUTSIDER_SCORE = 0.20        # below this a window is an outsider: dropped
-ENROLL_MODERATOR = True          # the experimenter also enrolls (their speech is dropped)
-MODERATOR_LABEL = "Moderator"
+SPK_OUTSIDER_SCORE = 0.20        # below this a window is an outsider (bystander, experimenter): dropped
 
 # ---- per_mic mode: voice activity sources -----------------------------------
 # Local microphones on this laptop: participant -> sounddevice device
@@ -268,8 +266,6 @@ LINES = {
                     "I will look at each of you in turn.",
     "enroll_ask": "{name}, could you tell us a little about yourself?",
     "enroll_more": "Thank you, {name}. Could you tell us a bit more, for example what you like to do?",
-    "enroll_moderator": "And could the experimenter please say a few sentences too, "
-                        "so that I know your voice?",
     "enroll_done": "Thank you, it is nice to meet you all. I am looking forward to "
                    "our discussions today, and I may join in from time to time.",
 }
