@@ -44,7 +44,16 @@ SPK_MIN_SCORE = 0.30             # cosine similarity needed to accept a speaker
 SPK_MIN_MARGIN = 0.08            # best must beat the second best by this
 SAVE_VOICEPRINTS = False         # biometric data: off unless needed
 SEGMENT_END_SILENCE = 0.6        # s of silence that ends an utterance
-GAZE_LIVE_WINDOW = 1.5           # s of ongoing speech used to guess who talks (for gaze)
+# Who speaks (voiceprint mode): while a segment is spoken, the last SPK_WIN s are
+# matched every SPK_HOP s. The labels steer the gaze at once and, when the
+# segment ends, are smoothed into speaker runs (speaker_runs.py) that split the
+# text into transcript lines and credit speaking time.
+SPK_WIN = 1.5                    # s of audio per measurement
+SPK_HOP = 0.5                    # s between measurements
+SPK_MIN_RUN = 3                  # shorter runs of one label are treated as unsure
+SPK_OUTSIDER_SCORE = 0.20        # below this a window is an outsider: dropped
+ENROLL_MODERATOR = True          # the experimenter also enrolls (their speech is dropped)
+MODERATOR_LABEL = "Moderator"
 
 # ---- per_mic mode: voice activity sources -----------------------------------
 # Local microphones on this laptop: participant -> sounddevice device
@@ -197,8 +206,9 @@ CREDIT_ASAP = False              # True: say a marked credit at the next silence
                                  # False: only when a low-share trigger fires
 USER_GONE_AFTER = 3.0
 GAZE_FOLLOWS_SPEAKER = True      # same in all policies
-# Nods (same in all policies): after a member finishes a turn of at least
-# NOD_MIN_TALK s, Furhat nods NOD_AFTER s later, at most every NOD_EVERY s.
+# Nods (same in all policies): after a turn of at least NOD_MIN_TALK s, Furhat
+# nods, at most every NOD_EVERY s. Voiceprint mode: when a segment ends (0.6 s
+# of silence); other modes: NOD_AFTER s after the voice activity stops.
 NOD_MIN_TALK = 2.0
 NOD_AFTER = 0.4
 NOD_EVERY = 6.0
@@ -258,6 +268,8 @@ LINES = {
                     "I will look at each of you in turn.",
     "enroll_ask": "{name}, could you tell us a little about yourself?",
     "enroll_more": "Thank you, {name}. Could you tell us a bit more, for example what you like to do?",
+    "enroll_moderator": "And could the experimenter please say a few sentences too, "
+                        "so that I know your voice?",
     "enroll_done": "Thank you, it is nice to meet you all. I am looking forward to "
                    "our discussions today, and I may join in from time to time.",
 }

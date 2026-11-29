@@ -104,6 +104,17 @@ class VoiceProfiles:
     def score(self, emb):
         return {n: float(emb @ self.centroids[n]) for n in self.names}
 
+    def tier(self, scores, outsiders=(), outsider_score=0.20):
+        """One measurement -> (label, best, score, margin): label is a
+        participant name, "?" (unsure: between outsider_score and min_score, or
+        two people about equally close) or "x" (outsider: below outsider_score,
+        or clearly one of `outsiders`, e.g. the experimenter or Furhat)."""
+        label, s1, margin, _ = self.decide(scores)
+        best = max(scores, key=scores.get) if scores else "?"
+        if s1 < outsider_score or label in outsiders:
+            return "x", best, s1, margin
+        return label, best, s1, margin
+
     def decide(self, scores):
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
         best, s1 = ranked[0]

@@ -146,6 +146,10 @@ class Session:
             speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more", name=name))
             vp.enroll(name, speech)
         self.robot.attend_closest()
+        if C.ENROLL_MODERATOR:           # the experimenter's voice: recognised and dropped
+            self.log("enroll_turn", C.MODERATOR_LABEL)
+            self.robot.speak("enroll_moderator")
+            vp.enroll(C.MODERATOR_LABEL, vp.record_turn(ask_more=lambda: None))
         vp.enroll_robot(lambda: self.robot.speak("enroll_done"))
         vp.report()
         if C.SAVE_VOICEPRINTS:
@@ -490,16 +494,10 @@ class Session:
         self.transcript.add(Utterance(who, t0, t1, text, self.phase, "furhat_asr"))
         self.check_addressed(who, text, t0)
 
-    def on_utterance(self, label, t0, t1, text, ident):
-        """Voiceprint mode: one identified utterance (text if local ASR is on)."""
-        detail = f"{label} [{t1 - t0:.1f} s"
-        if ident["scores"]:
-            detail += f", score {ident['score']:.2f}, margin {ident['margin']:+.2f}"
-        if ident["reason"]:
-            detail += f", {ident['reason']}"
-        if ident["turns"]:
-            detail += ", turns " + "|".join(f"{a:.0f}-{b:.0f}s {l}" for a, b, l in ident["turns"])
-        self.log("utterance", detail + "]" + (f": {text}" if text else ""))
+    def on_utterance(self, label, t0, t1, text, info=""):
+        """Voiceprint mode: one participant line after smoothing (text if local
+        ASR is on). The raw labels are in the "segment" event before it."""
+        self.log("utterance", f"{label} [{info or f'{t1 - t0:.1f} s'}]" + (f": {text}" if text else ""))
         if text:
             self.transcript.add(Utterance(label, t0, t1, text, self.phase, "voiceprint"))
         if text and self.phase != "idle":
@@ -704,6 +702,7 @@ def main():
     present = True
     last_look = last_status = last_nod = 0.0
     turn_start, turn_last = None, 0.0
+    seen_segment = 0.0                   # voiceprint mode: end time of the last segment nodded to
 
     try:
         while True:
@@ -737,7 +736,15 @@ def main():
                 robot.attend_participant(speaking[0])
 
             # nod shortly after a member ends a turn (same in all policies)
-            if robot.speaking or session.busy:
+            if session.voiceprint:       # nod when a long enough segment ends
+                ended, length = session.voiceprint.last_segment
+                if ended > seen_segment:
+                    seen_segment = ended
+                    if (length >= C.NOD_MIN_TALK and not robot.speaking and not session.busy
+                            and now - last_nod > C.NOD_EVERY):
+                        last_nod = now
+                        threading.Thread(target=robot.nod, daemon=True).start()
+            elif robot.speaking or session.busy:
                 turn_start = None
             elif now - tracker.last_any_speech() < 0.2:
                 turn_start = turn_start or now

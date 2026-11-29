@@ -16,6 +16,7 @@ Team: Ming-Hua Hsieh, Ruifeng Zhang, Boyan Zhang.
 | `dialogue.py` | transcript, answers when addressed, policy C candidates from the chat model |
 | `llm_test.py` | checks the chat-model connection; `--c-script` replays a discussion through policy C |
 | `scenarios/*.json` | one file per discussion task |
+| `speaker_runs.py` | smooths the voiceprint labels of a segment into speaker runs and transcript lines |
 | `c_sim.py`, `sim_scripts/` | runs policy C (real chat model, simulated clock) on a scripted discussion |
 | `furhat_testing.py` | earlier single-user prototype |
 
@@ -61,7 +62,8 @@ the chosen security level requires a key on the local network, put it in
    (names in seat order, left to right as seen from the robot). Stay quiet
    for the noise calibration; Furhat maps the names to the seats and greets.
 2. `w`: robot-led introductions; each person's speech becomes their voiceprint
-   (once per session; `v` redoes them).
+   (once per session; `v` redoes them). At the end Furhat asks the
+   experimenter for a few sentences too: their voice is recognised and dropped.
 3. Participants read their cards and rank the options on paper (robot idle).
 4. Policy (`c` or `a`), scenario key (`1` club activity, `2` restaurant), then
    `s`: Furhat reads the scenario's intro and the round starts. The policy is A
@@ -71,6 +73,18 @@ the chosen security level requires a key on the local network, put it in
    minutes; Furhat: "Time is up. ..."). During a round the policy and scenario
    keys are ignored.
 6. Questionnaire; then step 4 with the other policy and scenario. `q` quits.
+
+### Who speaks (voiceprint mode)
+
+While a segment is spoken (it ends after 0.6 s of silence or at 15 s), the last
+`SPK_WIN` s (1.5) are matched every `SPK_HOP` s (0.5). Each label is a
+participant, "?" (unsure) or an outsider (similarity below `SPK_OUTSIDER_SCORE`,
+the experimenter or Furhat). The labels steer the gaze at once; when the
+segment ends, `speaker_runs.py` smooths them into speaker runs, Whisper's words
+are split by run, and each participant run becomes one transcript line.
+Outsider and unsure text stays out of the transcript and away from the chat
+model; the session log's `segment` event keeps the raw labels and the dropped
+text. Furhat nods when a segment of at least `NOD_MIN_TALK` s ends.
 
 ### Scenarios
 

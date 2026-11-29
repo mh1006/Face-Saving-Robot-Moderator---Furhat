@@ -253,7 +253,8 @@ class LlmResponder(Responder):
         situation = (f"Task: {sc['intro']}\n{options_text(sc)}"
                      f"Neutral facts: {' '.join(sc['facts'])}\n"
                      f"Participants: {', '.join(ctx.participants)}.")
-        talk = Transcript.format(ctx.history) or "(nothing recognized yet)"
+        talk = Transcript.format([u for u in ctx.history if u.robot or u.speaker in ctx.participants]) \
+            or "(nothing recognized yet)"
         ask = (f"{ctx.addressed_by or 'Someone'} said to you: \"{ctx.addressed_text}\""
                if ctx.addressed_text else "You were asked to say something.")
         return [{"role": "system", "content": self.SYSTEM + "\n\n" + situation},
@@ -449,13 +450,13 @@ class CandidateGenerator:
     def messages(self, participants, scenario, history, now):
         lines = []
         for u in history:
-            if not u.text:
-                continue
+            if not u.text or (not u.robot and u.speaker not in participants):
+                continue                 # "?" and outsiders never reach the model
             who = C.ROBOT_LABEL if u.robot else u.speaker
             lines.append(f"[{u.t1 - now:+.0f}s] {who}: {u.text}")
         user = (f"Task given to the group: {scenario['intro']}\n{options_text(scenario)}"
                 f"Participants: {', '.join(participants)}\n\n"
-                "Transcript (seconds relative to now; speaker '?' = not identified):\n"
+                "Transcript (seconds relative to now):\n"
                 + "\n".join(lines) + "\n\nReturn the JSON object now.")
         return [{"role": "system", "content": self.SYSTEM},
                 {"role": "user", "content": user}]

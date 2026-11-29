@@ -129,11 +129,17 @@ class MicSegmenter:
 
     def peek(self, seconds):
         """Last `seconds` of the utterance in progress (16 kHz), or None."""
-        buf = self.buf
-        if buf is None or time.time() - self.seg_start < seconds:
+        got = self.peek_segment(seconds)
+        return got[1] if got else None
+
+    def peek_segment(self, seconds):
+        """(start time of the utterance in progress, its last `seconds` at 16 kHz),
+        or None if no utterance is in progress or it is shorter than `seconds`."""
+        buf, start = self.buf, self.seg_start
+        if buf is None or time.time() - start < seconds:
             return None
         n = int(seconds / FRAME)
-        return to16k(np.concatenate(list(buf[-n:])), self.rate)
+        return start, to16k(np.concatenate(list(buf[-n:])), self.rate)
 
     def _segment(self, x, voice, now):
         if self.buf is None:
