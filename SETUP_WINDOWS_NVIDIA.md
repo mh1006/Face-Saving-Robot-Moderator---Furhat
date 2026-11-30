@@ -1,11 +1,10 @@
 # 部署指南：Windows + NVIDIA 显卡
 
-目标：在一台 Windows 笔记本上跑起本地语音识别（faster-whisper `large-v3-turbo`，GPU）、
-声纹识别（SpeechBrain ECAPA，CPU）和整个主持程序。按顺序做完大约 30 分钟，
-其中大部分是下载时间。
+目标：在一台 Windows 笔记本上部署两个本地模型：语音识别（faster-whisper `large-v3-turbo`，GPU）
+和声纹识别（SpeechBrain ECAPA，CPU）。按顺序做完大约 30 分钟，其中大部分是下载时间。
 
 参考配置（已验证）：Windows 11，RTX 3060 Laptop 6 GB，驱动 596.49，Python 3.10.5，
-torch 2.14.1+cpu，ctranslate2 4.9.0，faster-whisper 1.2.1，speechbrain 1.1.2。
+torch 2.14.1+cpu，ctranslate2 4.9.0，faster-whisper 1.2.1，av 18.x，speechbrain 1.1.2。
 实测：每句话识别 0.3–0.9 s，说完到出字约 1.1–1.5 s。
 
 ## 0. 硬件和系统要求
@@ -17,7 +16,7 @@ torch 2.14.1+cpu，ctranslate2 4.9.0，faster-whisper 1.2.1，speechbrain 1.1.2�
 | 内存 | 8 GB 以上（程序运行约占 3–4 GB） |
 | 硬盘 | 约 6 GB：Python 环境约 3 GB，模型约 1.7 GB |
 | Python | 3.10、3.11 或 3.12（64 位）。不要用 3.13 及以上，部分包没有对应版本 |
-| 网络 | 第一次运行要下载模型（Hugging Face）；调用大模型需要能访问 api.groq.com |
+| 网络 | 第一次运行要下载模型（Hugging Face） |
 
 **不需要**单独安装 CUDA Toolkit 或 cuDNN：需要的 CUDA 库由 pip 包
 `nvidia-cublas-cu12` / `nvidia-cudnn-cu12` 提供，`asr_local.py` 会自动找到它们。
@@ -55,7 +54,7 @@ python -m pip install --upgrade pip
 # 先装 CPU 版 torch（声纹模型用 CPU 就够，避免下载 2 GB 以上的 GPU 版）
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 
-# 再装其余依赖（含 faster-whisper 和两个 nvidia CUDA 库包）
+# 再装其余依赖（含 faster-whisper、av<19 和两个 nvidia CUDA 库包）
 pip install -r requirements.txt
 ```
 
@@ -118,31 +117,6 @@ python voice_id_test.py --names A,B --mic 编号 --enroll-seconds 10
 每人按提示说一段英文自我介绍，之后随意轮流说话，看每句的说话人标签是否正确。
 注册后打印的相似度矩阵里，两人之间最好低于 0.5。
 
-## 8. 配置大模型 key
-
-在项目根目录新建 `api_keys.py`（已在 `.gitignore` 里，**不要提交**；仓库是公开的）：
-
-```python
-LLM_API_KEY = "gsk_..."   # Groq key，向组里要，或在 console.groq.com 自己申请
-```
-
-测试（检查 key、DNS、网络、一次真实请求和 JSON 模式）：
-
-```powershell
-python llm_test.py
-```
-
-最后一行出现 `All good` 即可。失败时脚本会打印可能原因。
-
-## 9. 不连机器人跑一遍完整流程
-
-```powershell
-python moderator.py --dry-run --voice voiceprint --asr local --shared-mic 编号 --names A,B
-```
-
-按 `w` 进入自我介绍和热身，`s` 开始讨论，`q` 退出。机器人的动作会打印在终端里。
-连实体 Furhat 的步骤见 `Readme.md`（加 `--ip <机器人IP>`，去掉 `--dry-run`）。
-
 ## 常见问题
 
 | 现象 | 原因和处理 |
@@ -151,9 +125,10 @@ python moderator.py --dry-run --voice voiceprint --asr local --shared-mic 编号
 | `CUDA driver version is insufficient` | 驱动太旧，更新 NVIDIA 驱动 |
 | `float16 ... not supported` | 显卡太老（GTX 10 系列及更早），需要改代码用 int8 |
 | `CUDA out of memory` | 关掉占用显卡的程序（游戏、其他模型），或换显存更大的电脑 |
+| `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | PyAV 19 删掉了这个参数，而 faster-whisper 1.2.1 还在用。`requirements.txt` 已限定 `av<19`；旧环境里运行 `pip install "av<19"` |
+| `asr_bench.py` 只识别出 "Thank you." / `asr_live.py` 一直不出字 | 多半是没录到声音（Whisper 对静音常输出 "Thank you."）。蓝牙耳机的 WDM-KS 设备（名字里带 Hands-Free）经常开始录音约 1 秒后就断流：换同一麦克风的 MME 或 WASAPI 那一行 |
 | `OMP: Error #15 ... libiomp5md.dll` | 没有通过 `asr_local` 导入。用仓库里的脚本运行即可，它们会先设置 `KMP_DUPLICATE_LIB_OK` |
 | Hugging Face 关于 symlink 的警告 | 无害，可忽略（开启 Windows 开发者模式后会消失） |
 | 下载模型很慢或失败 | 换网络（校园网偶尔限速），或从已经装好的队友电脑复制整个 `huggingface` 缓存文件夹和项目里的 `models` 文件夹 |
 | `Activate.ps1 cannot be loaded because running scripts is disabled` | 先运行第 3 步里的 `Set-ExecutionPolicy -Scope Process ...` |
-| `llm_test.py` 报 403 / 超时 | 网络拦截，见脚本打印的提示；可先用手机热点验证 |
 | 识别很慢（每句好几秒） | 没用上 GPU：检查第 5 步，并确认 `config.py` 里 `LOCAL_ASR_CPU = False` |
