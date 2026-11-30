@@ -126,9 +126,13 @@ TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 #             the C_TEMPLATES from the round's transcript. Once C_GAP s have
 #             passed since Furhat last spoke and the group has been silent for
 #             C_SPEAK_AFTER s, Furhat rolls a die every C_SPEAK_TICK s and speaks
-#             with probability C_SPEAK_P per roll (1.0 s: 10%, 1.5 s: 47%,
-#             2.0 s: 69%, 3.0 s: 89%), until someone speaks. It says one candidate
-#             picked uniformly at random, or the group invite if there is none.
+#             with probability p per roll, until someone speaks (p = 0.2: 1.0 s
+#             20%, 1.2 s 49%, 1.5 s 74%, 2.0 s 91%). Every C_ADAPT_EVERY s, p goes
+#             up by C_SPEAK_P_STEP if C said nothing in that time, and down by it
+#             if C said C_ADAPT_DOWN_AT sentences or more (between C_SPEAK_P_MIN
+#             and C_SPEAK_P_MAX; back to C_SPEAK_P at each round). It says one
+#             candidate picked uniformly at random, or the group invite if there
+#             is none.
 #   "rules" : the original C (low-share trigger, experimenter-marked credit)
 C_MODE = "llm"
 C_LLM_INTERVAL = 5.0             # s between requests to the model (skipped if nothing new)
@@ -136,7 +140,12 @@ C_CONTEXT_S = None               # transcript seconds sent; None = the whole rou
 C_GAP = 10.0                     # s after Furhat's last speech before C may speak again
 C_SPEAK_AFTER = 1.0              # s of group silence before the first roll
 C_SPEAK_TICK = 0.1               # s between rolls
-C_SPEAK_P = 0.10                 # probability of speaking at each roll
+C_SPEAK_P = 0.20                 # probability of speaking at each roll, at the start of a round
+C_SPEAK_P_MIN = 0.10
+C_SPEAK_P_MAX = 0.40
+C_SPEAK_P_STEP = 0.10
+C_ADAPT_EVERY = 30.0             # s; the first window starts when C may first speak
+C_ADAPT_DOWN_AT = 2              # this many C sentences in a window -> p goes down
 C_CANDIDATE_MAX_AGE = 30.0       # s; older candidates are dropped
 C_LLM_TIMEOUT = 8.0              # s; runs in the background, nobody waits for it
 C_LLM_MAX_TOKENS = 1500          # Claude counts its (hidden) thinking toward this limit;

@@ -93,6 +93,9 @@ class Session:
         self.c_next_roll = None          # time of the next speak/no-speak roll
         self.c_roll_silence = 0.0        # start of the silence the rolls belong to
         self.c_rolls = 0
+        self.c_p = C.C_SPEAK_P           # current speak probability per roll (adapted)
+        self.c_adapt_start = None        # start of the current adaptation window
+        self.c_window_said = 0           # C sentences said in that window
         llm_log = os.path.basename(logfile).replace("session_", "llm_").replace(".csv", ".jsonl")
         self.generator = CandidateGenerator(self.log, os.path.join(C.LLM_LOG_DIR, llm_log))
 
@@ -144,9 +147,10 @@ class Session:
             self.log("enroll_turn", name)
             self.robot.speak("enroll_ask", name=name)
             speech = vp.record_turn(ask_more=lambda: self.robot.speak("enroll_more", name=name))
-            vp.enroll(name, speech)
+            vp.enroll_async(name, speech)    # computed in the background; Furhat goes on
         self.robot.attend_closest()
         vp.enroll_robot(lambda: self.robot.speak("enroll_done"))
+        vp.wait_enrollments()
         vp.report()
         if C.SAVE_VOICEPRINTS:
             vp.save()
@@ -238,6 +242,9 @@ class Session:
         self.c_waiting_logged = False
         self.c_said = set()
         self.c_next_roll = None
+        self.c_p = C.C_SPEAK_P
+        self.c_adapt_start = None
+        self.c_window_said = 0
         if dropped:
             self.log("llm_pool_cleared", f"{dropped} candidates ({why})")
 
@@ -360,12 +367,37 @@ class Session:
         if done and c.template == "fallback":
             time.sleep(C.C_PAUSE)
 
+    def adapt_p(self, now):
+        """Every C_ADAPT_EVERY s: nothing said -> p up, C_ADAPT_DOWN_AT or more
+        sentences -> p down, otherwise unchanged. The first window starts the
+        first time C may speak in the round (after the intro and C_GAP)."""
+        if self.c_adapt_start is None:
+            self.c_adapt_start, self.c_window_said = now, 0
+            return
+        if now - self.c_adapt_start < C.C_ADAPT_EVERY:
+            return
+        old, n = self.c_p, self.c_window_said
+        if n == 0:
+            self.c_p = min(C.C_SPEAK_P_MAX, self.c_p + C.C_SPEAK_P_STEP)
+        elif n >= C.C_ADAPT_DOWN_AT:
+            self.c_p = max(C.C_SPEAK_P_MIN, self.c_p - C.C_SPEAK_P_STEP)
+        self.c_p = round(self.c_p, 2)
+        self.log("C_adapt", f"{n} said in the last {now - self.c_adapt_start:.0f} s: "
+                            f"p {old:.1f} -> {self.c_p:.1f}")
+        self.c_adapt_start, self.c_window_said = now, 0
+
     def tick_c(self, now, present):
         """Main-loop step for C_MODE = "llm". Returns True if Furhat starts speaking.
         Once C may speak and the group has been silent for C_SPEAK_AFTER s, roll
         every C_SPEAK_TICK s; each roll speaks with probability C_SPEAK_P. The
         rolls go on until someone speaks (a new silence starts new rolls)."""
-        if not (present and self.c_llm_active() and self.c_ready(now)):
+        if not (present and self.c_llm_active()):
+            self.c_next_roll = None
+            return False
+        ready = self.c_ready(now)
+        if ready or self.c_adapt_start is not None:
+            self.adapt_p(now)
+        if not ready:
             self.c_next_roll = None
             return False
         last = self.tracker.last_any_speech()
@@ -380,12 +412,13 @@ class Session:
         while now >= self.c_next_roll:   # one roll per tick, catching up if the loop lagged
             self.c_next_roll += C.C_SPEAK_TICK
             self.c_rolls += 1
-            if random.random() >= C.C_SPEAK_P:
+            if random.random() >= self.c_p:
                 continue
             c, left = self.pick_candidate(now)
             if not c:                    # model still working on the first batch
                 return False
-            why = f"silence {silence:.1f} s, roll {self.c_rolls}"
+            why = f"silence {silence:.1f} s, roll {self.c_rolls}, p {self.c_p:.1f}"
+            self.c_window_said += 1
             self.c_next_roll = None
             self.last_intervention = now
             self.run_async(self.say_candidate, c, left, why)
@@ -634,7 +667,9 @@ def main():
                           f"key_set={bool(api_key())} "
                           f"c_interval={C.C_LLM_INTERVAL} c_context={C.C_CONTEXT_S} c_gap={C.C_GAP} "
                           f"c_speak_after={C.C_SPEAK_AFTER} c_speak_tick={C.C_SPEAK_TICK} "
-                          f"c_speak_p={C.C_SPEAK_P} silence_before={C.SILENCE_BEFORE} "
+                          f"c_speak_p={C.C_SPEAK_P} ({C.C_SPEAK_P_MIN}-{C.C_SPEAK_P_MAX} "
+                          f"step {C.C_SPEAK_P_STEP} every {C.C_ADAPT_EVERY:.0f} s) "
+                          f"silence_before={C.SILENCE_BEFORE} "
                           f"window={C.WINDOW} min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
                           f"threshold={C.THRESHOLD} mute={C.MUTE_WHILE_ROBOT_SPEAKS} "
                           f"barge_in={C.BARGE_IN}")

@@ -109,7 +109,9 @@ With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
   used last time);
 * `C_GAP` s (10) after Furhat last finished speaking and after `C_SPEAK_AFTER` s
   (1) of group silence, Furhat rolls every `C_SPEAK_TICK` s (0.1) and speaks with
-  probability `C_SPEAK_P` (0.10) per roll, until someone speaks; with no
+  probability p per roll, until someone speaks. p starts at `C_SPEAK_P` (0.2) and
+  every `C_ADAPT_EVERY` s (30) goes up by 0.1 if C said nothing, down by 0.1 if
+  it said 2 sentences (between 0.1 and 0.4; `C_adapt` events in the log); with no
   candidate it says the group invite;
 * when someone says "Furhat", the chat model answers in one or two neutral
   sentences (`RESPONDER = "llm"`, all policies); this does not wait for `C_GAP`.

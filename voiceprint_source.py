@@ -16,6 +16,7 @@ import os
 import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -43,6 +44,8 @@ class VoiceprintSource:
         self.ticks = {}                  # segment start -> [(time, label, best, score)]
         self.ticks_lock = threading.Lock()
         self.last_segment = (0.0, 0.0)   # (when it ended, its length): nods
+        self.enroll_pool = ThreadPoolExecutor(max_workers=1)   # voiceprints, one at a time
+        self.enroll_jobs = []
         self.mic = MicSegmenter(C.SHARED_MIC, on_segment=self._segment_ended,
                                 factor=C.NOISE_FACTOR, end_silence=C.SEGMENT_END_SILENCE,
                                 calib=C.CALIBRATION_S, preroll=0.5,
@@ -108,13 +111,23 @@ class VoiceprintSource:
         self.log("enrolled", f"{name}: {meta}")
         return meta
 
+    def enroll_async(self, name, speech):
+        """Compute the voiceprint in the background, so Furhat can go on to the
+        next person at once; wait_enrollments() waits for all of them."""
+        self.enroll_jobs.append(self.enroll_pool.submit(self.enroll, name, speech))
+
+    def wait_enrollments(self):
+        for job in self.enroll_jobs:
+            job.result()
+        self.enroll_jobs = []
+
     def enroll_robot(self, speak):
         """Record the robot's own voice while it speaks, enroll it as ROBOT_LABEL."""
         self.mic.start_recording()
         speak()
         _, speech = self.mic.stop_recording()
         if len(speech) >= SR * 2:
-            self.enroll(C.ROBOT_LABEL, speech)
+            self.enroll_async(C.ROBOT_LABEL, speech)
         else:
             self.log("enroll_robot_skipped", f"robot voice barely audible ({len(speech) / SR:.1f} s)")
 
