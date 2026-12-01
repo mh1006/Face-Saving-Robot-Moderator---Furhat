@@ -32,7 +32,7 @@ import time
 import config as C
 import readchar
 from dialogue import (Candidate, CandidateGenerator, Context, Transcript, Utterance, api_key,
-                      make_responder, render)
+                      describe, make_responder, render)
 from robot import FakeFurhat, FurhatAsr, FurhatRealtime, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
 
@@ -303,9 +303,10 @@ class Session:
         repeats = [c for c in cands if c.key in self.c_said]
         cands = [c for c in cands if c.key not in self.c_said]
         for c in repeats:
-            self.log("llm_rejected", f"batch {info['batch']}: already said in this round | {c.text}")
+            self.log("llm_rejected", f"batch {info['batch']}: already said in this round | "
+                                     f"{describe(c.template, c.slots)}")
         for c in cands:
-            self.log("llm_candidate", f"batch {info['batch']} template {c.template}: {c.text}")
+            self.log("llm_candidate", f"batch {info['batch']} {describe(c.template, c.slots)}")
         if cands and self.c_llm_active() and policy == self.policy:
             with self.c_lock:
                 old = len(self.c_pool)

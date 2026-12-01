@@ -303,6 +303,19 @@ def candidate_key(template, slots):
     return f"{template}|" + "|".join(" ".join(_words(v)) for v in vals)
 
 
+TEMPLATE_NAMES = {"1": "credit", "2": "summary", "3": "concern", "4": "elaborate"}
+
+
+def describe(template, slots):
+    """Log form of a candidate: the template and its filled slots, not a
+    wording (the wording is only picked when Furhat speaks)."""
+    order = ["name", "topic", "topics", "concern", "point", "quote"]
+    keys = [k for k in order if k in slots] + [k for k in slots if k not in order]
+    parts = [f'{k}: "{slots[k]}"' if k == "quote" else f"{k}: {slots[k]}" for k in keys]
+    return f"template {template} ({TEMPLATE_NAMES.get(str(template), template)}) | " \
+        + " | ".join(parts)
+
+
 def render(template, slots, variant=0):
     """Fill one wording of a C template. template: "1".."4"."""
     return C.C_TEMPLATES[int(template)][variant].format(**slots)
