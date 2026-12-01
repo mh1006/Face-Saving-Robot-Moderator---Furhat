@@ -50,7 +50,8 @@ SEGMENT_END_SILENCE = 0.6        # s of silence that ends an utterance
 # text into transcript lines and credit speaking time.
 SPK_WIN = 1.5                    # s of audio per measurement
 SPK_HOP = 0.5                    # s between measurements
-SPK_MIN_RUN = 3                  # shorter runs of one label are treated as unsure
+SPK_MIN_RUN = 2                  # shorter runs of one label are treated as unsure
+SPK_MIN_OUTSIDER_RUN = 2         # shorter runs of outsider labels are treated as unsure
 SPK_OUTSIDER_SCORE = 0.20        # below this a window is an outsider (bystander, experimenter): dropped
 
 # ---- per_mic mode: voice activity sources -----------------------------------

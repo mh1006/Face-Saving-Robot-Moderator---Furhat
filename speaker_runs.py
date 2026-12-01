@@ -10,8 +10,10 @@ the last SPK_WIN s of audio. A label is one of:
 When the segment ends, runs() turns the labels into runs that cover the
 segment, and lines() cuts Whisper's words into one line per run.
 
-  1. Outsiders: every "x" label's whole window (SPK_WIN s back from its
-     measurement) is dropped. Dropped time splits the segment into groups that
+  1. Outsiders: a run of "x" shorter than SPK_MIN_OUTSIDER_RUN labels counts as
+     "?" (a pause, a laugh or two voices at once can flip one label). Every
+     remaining "x" label's whole window (SPK_WIN s back from its measurement) is
+     dropped. Dropped time splits the segment into groups that
      are smoothed separately; the same speaker on both sides gives two lines.
   2. Short runs: within a group, a run of one label shorter than SPK_MIN_RUN
      labels (or than the whole group, if the group is shorter) becomes "?",
@@ -97,12 +99,21 @@ def _smooth_group(centers, labels, min_run):
     return labels, splits
 
 
-def runs(ticks, seg_len, win, min_run):
+def runs(ticks, seg_len, win, min_run, min_outsider_run=1):
     """ticks: [(t, label)], t = seconds from the segment start at which the
     label was measured (its window is [t - win, t]). Returns [(a, b, label)]
     covering [0, seg_len] in order; "x" marks dropped time, "?" time that no
     participant could be given."""
     ticks = sorted((t, lab) for t, lab in ticks if 0 < t <= seg_len + win)
+    i = 0                                 # step 1: short outsider runs -> "?"
+    while i < len(ticks):
+        j = i
+        while j + 1 < len(ticks) and ticks[j + 1][1] == ticks[i][1]:
+            j += 1
+        if ticks[i][1] == OUTSIDER and j - i + 1 < min_outsider_run:
+            for k in range(i, j + 1):
+                ticks[k] = (ticks[k][0], UNSURE)
+        i = j + 1
     out = [(a, b, OUTSIDER) for a, b in
            _merge([(max(0.0, t - win), min(seg_len, t)) for t, lab in ticks if lab == OUTSIDER])]
     # groups of other labels between outsider labels, each with its free time span

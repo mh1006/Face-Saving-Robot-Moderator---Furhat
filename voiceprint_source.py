@@ -204,7 +204,7 @@ class VoiceprintSource:
             ticks = self.ticks.pop(t0, [])
         if ticks:
             rel = [(t - t0, lab) for t, lab, _, _ in ticks]
-            runs = speaker_runs.runs(rel, seg_len, C.SPK_WIN, C.SPK_MIN_RUN)
+            runs = speaker_runs.runs(rel, seg_len, C.SPK_WIN, C.SPK_MIN_RUN, C.SPK_MIN_OUTSIDER_RUN)
             raw = " ".join(lab if lab in ("?", "x") else lab[:3] for _, lab in rel)
         else:                            # shorter than SPK_WIN: one voiceprint of it all
             if not self.profiles.names or seg_len < self.profiles.min_dur:
