@@ -262,7 +262,7 @@ LINES = {
     "greet": "Hi everyone, I am Furhat. I am a participant who may join in.",
     "greet_new": "Hi, nice to see you.",
     "round_start": "{intro}",
-    "time_up": "Time is up. Thank you for the discussion.",   # ROUND_S ran out
+    "time_up": "Time is up. Thank you for the discussion. Please mark your final agreement on the paper.",   # ROUND_S ran out
     "thanks": "Thank you for the discussion.",                # experimenter ended the round (e)
     "B_topic": "{name}, what do you think about {topic}?",
     "B_plain": "{name}, what do you think?",
