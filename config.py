@@ -135,8 +135,10 @@ TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 #             Then Furhat rolls a die every C_SPEAK_TICK s and speaks with
 #             probability p per roll, until someone speaks (p = 0.2: 0.2 s after
 #             the start 49%, 0.5 s 74%, 1.0 s 91%). The candidate is picked at
-#             random weighted by its eagerness; with no candidate it says the
-#             group invite (eagerness C_FALLBACK_EAGERNESS). Every C_ADAPT_EVERY
+#             random weighted by its eagerness. Candidates below C_MIN_EAGERNESS
+#             are never said. With no candidate at all (no reply yet, or all
+#             expired) it says the group invite (eagerness C_FALLBACK_EAGERNESS);
+#             not when the newest batch had only low candidates. Every C_ADAPT_EVERY
 #             s, p goes up by C_SPEAK_P_STEP if C said nothing in that time, and
 #             down by it if C said C_ADAPT_DOWN_AT sentences or more (between
 #             C_SPEAK_P_MIN and C_SPEAK_P_MAX; back to C_SPEAK_P at each round).
@@ -148,6 +150,9 @@ C_GAP = 10.0                     # s after Furhat's last speech before C may spe
 C_START_SLOW = 1.5               # s of group silence before the first roll at eagerness 0
 C_START_FAST = 0.5               # ... and at eagerness 1 (linear in between)
 C_FALLBACK_EAGERNESS = 0.2       # the group invite, said when there is no candidate
+C_MIN_EAGERNESS = 0.3            # candidates below this are logged but never said; if a
+                                 # batch has only such candidates, C stays quiet (no
+                                 # group invite) until the next batch
 C_SPEAK_TICK = 0.1               # s between rolls
 C_SPEAK_P = 0.20                 # probability of speaking at each roll, at the start of a round
 C_SPEAK_P_MIN = 0.10

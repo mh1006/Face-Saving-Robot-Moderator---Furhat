@@ -116,8 +116,10 @@ With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
   weighted by its eagerness and says it in one of the template's wordings (not
   the one it used last time). p starts at `C_SPEAK_P` (0.2) and every
   `C_ADAPT_EVERY` s (30) goes up by 0.1 if C said nothing, down by 0.1 if it said
-  2 sentences (between 0.1 and 0.4; `C_adapt` events in the log); with no
-  candidate it says the group invite (eagerness 0.2);
+  2 sentences (between 0.1 and 0.4; `C_adapt` events in the log). Candidates
+  below `C_MIN_EAGERNESS` (0.3) are never said; if the newest batch has only
+  such candidates, C stays quiet. With no candidate at all (no reply yet, or
+  all expired) it says the group invite (eagerness 0.2);
 * when someone says "Furhat", the chat model answers in one or two neutral
   sentences (`RESPONDER = "llm"`, all policies); this does not wait for `C_GAP`.
 

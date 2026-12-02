@@ -90,6 +90,7 @@ class Session:
         self.c_last_heard = 0.0          # end time of the newest utterance already sent
         self.c_waiting_logged = False
         self.c_said = set()              # Candidate.key of C sentences said in this round
+        self.c_low_batch = False         # the newest batch had only candidates below C_MIN_EAGERNESS
         self.c_last_variant = {}         # template -> wording index used last
         self.c_next_roll = None          # time of the next speak/no-speak roll
         self.c_roll_silence = 0.0        # start of the silence the rolls belong to
@@ -242,6 +243,7 @@ class Session:
         self.c_last_heard = 0.0
         self.c_waiting_logged = False
         self.c_said = set()
+        self.c_low_batch = False
         self.c_next_roll = None
         self.c_p = C.C_SPEAK_P
         self.c_adapt_start = None
@@ -307,14 +309,22 @@ class Session:
             self.log("llm_rejected", f"batch {info['batch']}: already said in this round | "
                                      f"{describe(c.template, c.slots, c.eagerness)}")
         for c in cands:
+            low = c.eagerness < C.C_MIN_EAGERNESS
             self.log("llm_candidate", f"batch {info['batch']} "
-                                      f"{describe(c.template, c.slots, c.eagerness)}")
+                                      f"{describe(c.template, c.slots, c.eagerness)}"
+                                      + (" (below C_MIN_EAGERNESS: not said)" if low else ""))
         if cands and self.c_llm_active() and policy == self.policy:
+            usable = [c for c in cands if c.eagerness >= C.C_MIN_EAGERNESS]
             with self.c_lock:
                 old = len(self.c_pool)
-                self.c_pool = cands
+                self.c_pool = usable
+                # only low candidates: nothing fits now, and the group invite neither
+                self.c_low_batch = not usable
             if old:
                 self.log("llm_pool_replaced", f"{old} unused candidates dropped")
+            if not usable:
+                self.log("C_quiet", f"batch {info['batch']}: all {len(cands)} candidates "
+                                    f"below eagerness {C.C_MIN_EAGERNESS}")
         self.c_waiting_logged = False
         self.c_inflight = False
 
@@ -429,6 +439,9 @@ class Session:
         last = self.tracker.last_any_speech()
         silence = now - last
         pool = self.fresh_pool(now)
+        if not pool and self.c_low_batch:   # the newest batch found nothing that fits
+            self.c_next_roll = None
+            return False
         # no candidate: the group invite (or nothing, while the first batch is on its way)
         e = self.pool_eagerness(pool) if pool else C.C_FALLBACK_EAGERNESS
         start = self.roll_start(e)
