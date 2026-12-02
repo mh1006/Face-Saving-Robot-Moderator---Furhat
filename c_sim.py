@@ -250,6 +250,11 @@ class Sim:
                         s.robot.speak("answer", fact=text)
                     self.thinking = 0.0
                     spoke = True
+                elif s.warn_due(now, self.tracker.last):
+                    s.time_warned = True
+                    s.log("time_warn", f"{now - s.phase_start:.0f} s into the round")
+                    s.robot.speak("time_warn")
+                    spoke = True
                 elif s.tick_c(now, True):
                     spoke = True
                 if spoke:                            # the group listens: push the script back

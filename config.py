@@ -238,7 +238,10 @@ C_TEMPLATES = {
 }
 
 # ---- timing -----------------------------------------------------------------
-ROUND_S = 600.0                  # hard stop; the intro tells the group six minutes
+ROUND_S = 480.0                  # hard stop (8 min): Furhat says "time_up"
+ROUND_WARN_S = 360.0             # 6 min: Furhat says "time_warn" once (None = never)
+ROUND_WARN_SILENCE = 1.0         # ... at the first group silence this long,
+ROUND_WARN_MAX_WAIT = 10.0       # ... or this many s after ROUND_WARN_S at the latest
 WINDOW = 60.0                   # rolling window for speaking share, s
 MIN_ELAPSED = 5               # no intervention earlier in a round, s (proposed)
 MIN_DENOM = 20.0                 # no share if (window - robot speech) < this, s (proposed)
@@ -301,6 +304,7 @@ LINES = {
     "greet": "Hi everyone, I am Furhat. I am a participant who may join in.",
     "greet_new": "Hi, nice to see you.",
     "round_start": "{intro}",
+    "time_warn": "You have two more minutes to reach an agreement. Take your time.",  # ROUND_WARN_S
     "time_up": "Time is up. Thank you for the discussion. Please mark your final agreement on the paper.",   # ROUND_S ran out
     "thanks": "Thank you for the discussion.",                # experimenter ended the round (e)
     "B_topic": "{name}, what do you think about {topic}?",

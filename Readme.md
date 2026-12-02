@@ -68,8 +68,9 @@ the chosen security level requires a key on the local network, put it in
    `s`: Furhat reads the scenario's intro and the round starts. The policy is A
    after start-up, so choose it before `s`.
 5. `e` when the group has agreed (Furhat: "Thank you for the discussion."); the
-   round also stops by itself after `ROUND_S` (10 min; the intro says six
-   minutes; Furhat: "Time is up. ..."). During a round the policy and scenario
+   round also stops by itself after `ROUND_S` (8 min; Furhat: "Time is up.
+   ..."); at `ROUND_WARN_S` (6 min) Furhat says once, at the next short
+   silence, "You have two more minutes to reach an agreement. Take your time." During a round the policy and scenario
    keys are ignored.
 6. Questionnaire; then step 4 with the other policy and scenario. `q` quits.
 

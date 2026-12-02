@@ -125,6 +125,7 @@ class Session:
         self.last_intervention = -1e9
         self.pending_credit = None
         self.topic = None
+        self.time_warned = False
         self.reset_c("phase_start")
         self.log("phase_start", f"{phase} (policy {self.policy}, "
                                 f"scenario {C.SCENARIOS[self.scenario]['name']})")
@@ -159,6 +160,22 @@ class Session:
             vp.save()
         if not vp.enrolled:
             self.log("enroll_incomplete", "press v (idle) to redo the introductions")
+
+    def warn_due(self, now, last_speech):
+        """True once per round: ROUND_WARN_S s in, at the first group silence of
+        ROUND_WARN_SILENCE s, or ROUND_WARN_MAX_WAIT s later at the latest."""
+        if self.phase != "round" or C.ROUND_WARN_S is None or getattr(self, "time_warned", False):
+            return False
+        t = now - self.phase_start
+        if t < C.ROUND_WARN_S:
+            return False
+        return now - last_speech >= C.ROUND_WARN_SILENCE \
+            or t >= C.ROUND_WARN_S + C.ROUND_WARN_MAX_WAIT
+
+    def warn_time(self):
+        self.time_warned = True
+        self.log("time_warn", f"{time.time() - self.phase_start:.0f} s into the round")
+        self.run_async(self.robot.speak, "time_warn")
 
     def end_phase(self, say=True, timeout=False):
         """End the round: "time_up" when ROUND_S ran out, "thanks" when the
@@ -851,6 +868,9 @@ def main():
                 limit = C.ROUND_S
                 if now - session.phase_start > limit and not session.busy:
                     session.end_phase(timeout=True)
+                elif not session.busy and session.warn_due(now, tracker.last_any_speech()):
+                    session.warn_time()
+                    continue
 
             # status
             if now - last_status > 5:
