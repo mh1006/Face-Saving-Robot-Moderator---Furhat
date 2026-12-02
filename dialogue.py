@@ -340,11 +340,20 @@ def describe(template, slots, eagerness=None):
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
-def wordings(template, slots):
+def wordings(template, slots, policy=None):
     """Indices of the template's wordings whose slots are all filled (template
-    2's last wording needs a name the model may leave out)."""
-    return [i for i, w in enumerate(C.C_TEMPLATES[int(template)])
-            if all(f in slots for f in _FIELD.findall(w))]
+    2's named wordings need a name the model may leave out) and that the policy
+    allows: outside C_SHARED_TEMPLATES, B only those that start with "{name},"
+    (Furhat names the person), C only the others; None = any."""
+    out = []
+    for i, w in enumerate(C.C_TEMPLATES[int(template)]):
+        if not all(f in slots for f in _FIELD.findall(w)):
+            continue
+        if policy in ("B", "C") and int(template) not in C.C_SHARED_TEMPLATES \
+                and w.startswith("{name},") != (policy == "B"):
+            continue
+        out.append(i)
+    return out
 
 
 def render(template, slots, variant=None):
@@ -409,6 +418,22 @@ def _quote_found(quote, utterances):
         if sum(x in w for x in q) / len(q) >= C.C_QUOTE_MATCH:
             return True
     return False
+
+
+_PERSONAL = {"i", "me", "my", "mine", "myself", "you", "your", "yours", "yourself"}
+
+
+def _personal(text, names):
+    """Reason if a vague_point / explanation refers to a person (it must fit
+    both a named and a nameless wording), else None."""
+    words = _words(text)
+    hit = [w for w in words if w in _PERSONAL]
+    if hit:
+        return f"says '{hit[0]}' (must be about the option, to fit named and nameless wordings)"
+    named = [n for n in names.values() if n.lower() in words]
+    if named:
+        return f"names {named[0]} (must be about the option)"
+    return None
 
 
 def _eagerness(value):
@@ -503,17 +528,18 @@ class CandidateGenerator:
         "presenting\", not \"Leo is not good at presenting\"). Never start it with 'you', "
         "'I' or 'we', never restate a wish or a reason for liking something.\n"
         "- vague_point (templates 5 and 6): a short, grammatical clause of at most 14 "
-        "words, without a leading 'that', restating what the person said; it follows "
-        "\"you said that\". Refer to the person as 'you', never by name and never as 'I'; "
-        "say which option it is about instead of 'it' or 'this' when that is clear; "
-        "present tense, e.g. \"the escape room is not really your thing\", \"the menu "
-        "sounds quite ordinary\". Do not add a reason (that goes into explanation).\n"
+        "words, without a leading 'that', restating what the person said about an "
+        "option. It must read well after both \"you said that\" and \"someone said "
+        "that\", so never 'you', 'your', 'I', 'my', 'me' or a name: phrase it about the "
+        "option. Say which option instead of 'it' or 'this' when that is clear; present "
+        "tense, e.g. \"the escape room does not feel quite right\", \"the menu sounds "
+        "quite ordinary\". Do not add a reason (that goes into explanation).\n"
         "- explanation (template 6): a clause of at most 16 words, without a leading "
-        "'that', saying in plain words what the person probably meant; it may include a "
-        "guess at the reason, e.g. \"you would prefer something calmer\". It must add "
-        "something to vague_point, not repeat it. It may address the person as 'you'. "
-        "Keep it about the options and their wishes, never about their abilities, money "
-        "troubles or character.\n"
+        "'that', saying in plain words what was probably meant; it may include a guess "
+        "at the reason, e.g. \"something calmer would suit the group better\". It must "
+        "add something to vague_point, not repeat it. Like vague_point: about the "
+        "options or the plan, never 'you', 'your', 'I', 'my', 'me' or a name, never "
+        "about anyone's abilities, money troubles or character.\n"
         "- Do not invent points, concerns, opinions or facts. Return at least one "
         "candidate; if a candidate does not fit the moment, give it a low eagerness. "
         "Several candidates for the same template are allowed.\n\n"
@@ -527,12 +553,12 @@ class CandidateGenerator:
         "{\"template\": 4, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
         "away\", \"concern\": \"the escape room may be too far away\", \"eagerness\": 0.9}, "
         "{\"template\": 5, \"name\": \"Alex\", \"quote\": \"the boat trip feels a bit much "
-        "to me\", \"vague_point\": \"the boat trip feels a bit much to you\", "
+        "to me\", \"vague_point\": \"the boat trip feels a bit much\", "
         "\"eagerness\": 0.5}, "
         "{\"template\": 6, \"name\": \"Sam\", \"quote\": \"hmm, the escape room is not "
-        "really my thing\", \"vague_point\": \"the escape room is not really your thing\", "
-        "\"explanation\": \"you would rather do something calmer than puzzles against the "
-        "clock\", \"eagerness\": 0.7}]}"
+        "really my thing\", \"vague_point\": \"the escape room does not feel quite "
+        "right\", \"explanation\": \"something calmer than puzzles against the clock "
+        "would suit the group better\", \"eagerness\": 0.7}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -682,24 +708,17 @@ class CandidateGenerator:
                                                C.C_MAX_VAGUE_POINT_WORDS)
             if why:
                 return None, None, f"vague_point {why}"
-            if re.match(r"(?i)^(i|i'm|i'd|i've|i'll|my|me)\b", slots["vague_point"]):
-                return None, None, (f"vague_point '{slots['vague_point']}' is in the first "
-                                    "person (it follows 'you said that')")
-            named = [n for n in names.values()
-                     if n.lower() in _words(slots["vague_point"])]
-            if named:
-                return None, None, (f"vague_point '{slots['vague_point']}' names "
-                                    f"{named[0]} (address the person as 'you')")
+            why = _personal(slots["vague_point"], names)
+            if why:
+                return None, None, f"vague_point '{slots['vague_point']}' {why}"
             if tid == 6:
                 slots["explanation"], why = _clean(item.get("explanation"),
                                                    C.C_MAX_EXPLANATION_WORDS)
                 if why:
                     return None, None, f"explanation {why}"
-                named = [n for n in names.values()
-                         if n.lower() in _words(slots["explanation"])]
-                if named:
-                    return None, None, (f"explanation '{slots['explanation']}' names "
-                                        f"{named[0]} (address the person as 'you')")
+                why = _personal(slots["explanation"], names)
+                if why:
+                    return None, None, f"explanation '{slots['explanation']}' {why}"
         return render(tid, slots), slots, None
 
     def generate(self, participants, scenario, history, phase="", policy=""):

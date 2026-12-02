@@ -48,11 +48,12 @@ Keys:  a/b/c policy     {scenario_keys} scenario (scenarios/*.json)
        f answer as if addressed (--responder)          x stop robot speech
        m calibrate seats (all members in view)         h help   q quit
        v (voiceprint mode) redo the introductions / voiceprint enrollment
-Policy C with C_MODE = "llm": the chat model fills the C templates every
+Policies B and C with C_MODE = "llm": the chat model fills the templates every
 C_LLM_INTERVAL s and rates each candidate's eagerness (0-1); C_GAP s after Furhat
 last spoke, once the group has been silent for 1.5 - E s (E: the candidates'
 eagerness, leaning to the high ones), Furhat speaks with probability p every
-C_SPEAK_TICK s (keys j/k/l, u/i/o, r not used by C).
+C_SPEAK_TICK s. B names the person and looks at them; C does not name anyone
+(keys j/k/l, u/i/o, r not used).
 """.replace("{scenario_keys}", "/".join(sorted(C.SCENARIOS)))
 MEMBER_KEYS = "jkl"
 TOPIC_KEYS = "uio"                 # C_MODE = "rules" / policy B: the scenario's topics
@@ -232,7 +233,7 @@ class Session:
 
     # ---- policy C with the chat model (C_MODE = "llm") -------------------------
     def c_llm_active(self):
-        return C.C_MODE == "llm" and self.policy == "C" and self.phase == "round"
+        return C.C_MODE == "llm" and self.policy in ("B", "C") and self.phase == "round"
 
     def reset_c(self, why):
         """Drop the candidates; the next request comes C_LLM_INTERVAL s from now."""
@@ -308,6 +309,11 @@ class Session:
         for c in repeats:
             self.log("llm_rejected", f"batch {info['batch']}: already said in this round | "
                                      f"{describe(c.template, c.slots, c.eagerness)}")
+        unfit = [c for c in cands if not wordings(c.template, c.slots, policy)]
+        cands = [c for c in cands if wordings(c.template, c.slots, policy)]
+        for c in unfit:                  # e.g. template 2 without a name in policy B
+            self.log("llm_rejected", f"batch {info['batch']}: no policy-{policy} wording "
+                                     f"for these slots | {describe(c.template, c.slots, c.eagerness)}")
         for c in cands:
             low = c.eagerness < C.C_MIN_EAGERNESS
             self.log("llm_candidate", f"batch {info['batch']} "
@@ -384,7 +390,7 @@ class Session:
         if c.template == "fallback":
             text, variant = c.text, None
         else:
-            fits = wordings(c.template, c.slots)
+            fits = wordings(c.template, c.slots, self.policy)
             choices = [i for i in fits if i != self.c_last_variant.get(c.template)] or fits
             variant = random.choice(choices)
             self.c_last_variant[c.template] = variant
@@ -876,7 +882,7 @@ def main():
                 continue
 
             # interventions
-            if session.policy == "C" and C.C_MODE == "llm":
+            if session.policy in ("B", "C") and C.C_MODE == "llm":
                 session.tick_c(now, present)
             elif present and session.phase == "round":
                 credit = session.credit(now)

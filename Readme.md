@@ -94,7 +94,12 @@ to the chat model), `facts` (fallback answers when Furhat is addressed) and,
 optionally, `topics` (keys u/i/o in `--c-mode rules`). Role cards and scores are
 never in these files: Furhat must not know anyone's hidden preferences.
 
-### Policy C with a chat model (lab 1)
+### Policies B and C with a chat model (lab 1)
+
+B and C share everything below; they differ only in the wordings Furhat may
+use (`C_TEMPLATES`): B names the person and looks at them ("Yukie, what do you
+think about ..."), C names no one ("About ..., does anyone have more to say?").
+Crediting a point and the summary are the same in both.
 
 With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
 

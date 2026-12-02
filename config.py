@@ -123,7 +123,8 @@ LLM_CONTEXT_S = 120.0            # transcript seconds sent with an answer reques
 TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 
 # ---- policy C with the chat model (lab 1) -------------------------------------
-#   "llm"   : every C_LLM_INTERVAL s (if something new was said) the model fills
+#   "llm"   : policies B and C (they differ only in the wordings, see C_TEMPLATES).
+#             Every C_LLM_INTERVAL s (if something new was said) the model fills
 #             the C_TEMPLATES from the round's transcript and gives each
 #             candidate an eagerness, 0-1: how much Furhat should say it right now.
 #             Once C_GAP s have passed since Furhat last spoke, the rolls start
@@ -178,48 +179,61 @@ C_QUOTE_MATCH = 0.8              # templates 1, 4, 5, 6: share of the quote's wo
 C_MAX_OPTIONS = 4                # template 3 lists at most this many options (at least 2)
 LLM_LOG_DIR = "logs"             # llm_<session>.jsonl: every prompt, raw reply, parsed result
 # Template ids are what the model returns; {slots} are filled by the program
-# from the model's JSON. Each template has several wordings; when Furhat speaks
-# it picks one at random among those whose slots are filled, not the one it
-# used last time for that template. The model only sees the first wording.
+# from the model's JSON. Policies B and C share everything (the model, its
+# prompt, the timing); they differ only in the wordings Furhat may use:
+#   B (direct call-out): in templates 2, 4, 5 and 6 only the wordings that start
+#       with "{name}," -- Furhat names the person and looks at them;
+#   C (face-saving): in those templates only the wordings without a name.
+#   Templates in C_SHARED_TEMPLATES (credit a point, summary) are the same in both.
+# When Furhat speaks it picks one wording at random among those its policy
+# allows and whose slots are filled, not the one it used last time for that
+# template. The model only sees the first wording of each template.
 #   {name}         a participant (who said it; in 2: someone who has not given a view yet)
 #   {point}        noun phrase: a concrete point someone raised ("the food hall being loud on Fridays")
 #   {option}       one of the scenario's options, as the model named it ("the food hall");
 #   {options}      2-4 of them, joined       the program checks the option ids (A-E)
 #   {concern}      clause about an option ("the grill may take too long")
-#   {vague_point}  clause after "you said that": a vague feeling or preference ("the menu sounds quite ordinary")
-#   {explanation}  clause: a plain-words reading of a vague point, may include a guess
-# Furhat looks at {name} when the wording starts with "{name},".
+#   {vague_point}  clause about an option, no "you"/"I": a vague feeling or preference
+#                  ("the menu sounds quite ordinary"); fits after "you said that" and "someone said that"
+#   {explanation}  clause about an option, no "you"/"I": a plain-words reading, may include a guess
+C_SHARED_TEMPLATES = (1, 3)
 C_TEMPLATES = {
-    1: [  # credit a point
+    1: [  # credit a point (B and C)
         "I heard {name} raise a point about {point}. How do the others see that?",
         "{name} brought up {point}. What do the rest of you think?",
         "{name} mentioned {point}. How does that sound to everyone?",
     ],
-    2: [  # invite views on the option being discussed; only the last wording needs {name}
-        "About {option}, does anyone have more to say?",
-        "About {option}, are there any other opinions?",
-        "{name}, we haven't heard your view on {option} yet. Do you agree with the others, or do you have something to add?",
+    2: [  # invite views on the option being discussed
+        "About {option}, does anyone have more to say?",                        # C
+        "About {option}, are there any other opinions?",                        # C
+        "{name}, we haven't heard your view on {option} yet. Do you agree with the others, or do you have something to add?",  # B
+        "{name}, what do you think about {option}?",                            # B
     ],
-    3: [  # summary of the options discussed
+    3: [  # summary of the options discussed (B and C)
         "So far, we have discussed {options}. Are there any other options?",
         "So far we've covered {options}. Do we have any other choices?",
         "We've talked about {options}. What else should we consider?",
         "Quick recap: {options}. Anything to add?",
     ],
-    4: [  # how big is a concern; only the first wording names the person
-        "{name}, about the concern you mentioned that {concern}, is this a big or small problem?",
-        "One concern was that {concern}. How big a problem is that for us?",
-        "Someone mentioned that {concern}. How much do you care about it?",
-        "There was a worry that {concern}. How much does that matter to everyone?",
+    4: [  # how big is a concern
+        "{name}, about the concern you mentioned that {concern}, is this a big or small problem?",  # B
+        "{name}, you mentioned that {concern}. How much does that matter to you?",                 # B
+        "One concern was that {concern}. How big a problem is that for us?",                       # C
+        "Someone mentioned that {concern}. How much do you care about it?",                        # C
+        "There was a worry that {concern}. How much does that matter to everyone?",                # C
     ],
     5: [  # ask to elaborate on something vague
-        "{name}, you said that {vague_point}. Could you elaborate on that?",
-        "{name}, you mentioned that {vague_point}. Could you say a bit more about it?",
-        "{name}, when you said that {vague_point}, what did you have in mind?",
+        "{name}, you said that {vague_point}. Could you elaborate on that?",                 # B
+        "{name}, you mentioned that {vague_point}. Could you say a bit more about it?",      # B
+        "{name}, when you said that {vague_point}, what did you have in mind?",              # B
+        "It was mentioned that {vague_point}. Could we hear a bit more about that?",         # C
+        "Someone said that {vague_point}. What might be behind that?",                       # C
     ],
     6: [  # offer a plain-words reading of something vague
-        "{name}, you said that {vague_point}. Does that mean that {explanation}?",
-        "{name}, when you said that {vague_point}, did you mean that {explanation}?",
+        "{name}, you said that {vague_point}. Does that mean that {explanation}?",           # B
+        "{name}, when you said that {vague_point}, did you mean that {explanation}?",        # B
+        "It was mentioned that {vague_point}. Could that mean that {explanation}?",          # C
+        "Someone said that {vague_point}. Might that mean that {explanation}?",              # C
     ],
 }
 

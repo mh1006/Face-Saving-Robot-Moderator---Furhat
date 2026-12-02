@@ -160,7 +160,7 @@ class Sim:
         session.run_async = lambda fn, *a, **k: fn(*a, **k)
         session._generate = self.generate
         session.scenario = script.get("scenario", C.DEFAULT_SCENARIO)
-        session.policy = "C"
+        session.policy = script.get("policy", "C")
         self.session = session
 
     # ---- output ------------------------------------------------------------
@@ -280,7 +280,7 @@ def summary(sim):
              + (f"{min(lat):.1f}-{max(lat):.1f} s (mean {sum(lat) / len(lat):.1f})" if lat else "-")
              + f", {ok} candidates passed the checks, {rej} rejected, {cut} cut off, {err} errors",
              f"tokens {tin} in / {tout} out",
-             f"Furhat said {len(said)} policy-C sentences"]
+             f"Furhat said {len(said)} policy-{s.policy} sentences"]
     return "\n".join(lines)
 
 
@@ -291,6 +291,7 @@ def main():
     ap.add_argument("--transcript", help="replay CSV (round,t0,t1,speaker,text) instead of --script")
     ap.add_argument("--round", type=int, default=2, help="round in --transcript (default 2)")
     ap.add_argument("--scenario", help="scenario key; default: the round number with --transcript")
+    ap.add_argument("--policy", choices=["B", "C"], default="C", help="B names people, C does not")
     args = ap.parse_args()
     if args.transcript:
         script = load_transcript(args.transcript, args.round, args.scenario)
@@ -299,10 +300,11 @@ def main():
             script = json.load(f)
         if args.scenario:
             script["scenario"] = args.scenario
+    script["policy"] = args.policy
     stamp = time.strftime("%Y%m%d_%H%M%S")
     sim = Sim(script, args.seed, stamp)
     n = len(script.get("timed_lines") or script["lines"])
-    print(f"Scenario {C.SCENARIOS[sim.session.scenario]['name']}, {n} lines, "
+    print(f"Policy {sim.session.policy}, scenario {C.SCENARIOS[sim.session.scenario]['name']}, {n} lines, "
           f"seed {args.seed}, model {C.LLM_MODEL}. Running (each request takes real time)...")
     sim.run()
     out = [f"{t:6.1f}s  {text}" for t, text in sorted(sim.timeline, key=lambda x: x[0])]
