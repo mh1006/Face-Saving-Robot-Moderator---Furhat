@@ -133,15 +133,16 @@ TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 #             eagerness weighted by itself (sum e^2 / sum e: leans to the high
 #             ones; it is the expected eagerness of the candidate that is picked).
 #             Then Furhat rolls a die every C_SPEAK_TICK s and speaks with
-#             probability p per roll, until someone speaks (p = 0.2: 0.2 s after
-#             the start 49%, 0.5 s 74%, 1.0 s 91%). The candidate is picked at
+#             probability p per roll, until someone speaks (p = 0.2: 0.3 s after
+#             the start 49%, 0.75 s 74%, 1.5 s 91%). The candidate is picked at
 #             random weighted by its eagerness. Candidates below C_MIN_EAGERNESS
 #             are never said. With no candidate at all (no reply yet, or all
 #             expired) it says the group invite (eagerness C_FALLBACK_EAGERNESS);
 #             not when the newest batch had only low candidates. Every C_ADAPT_EVERY
-#             s, p goes up by C_SPEAK_P_STEP if C said nothing in that time, and
-#             down by it if C said C_ADAPT_DOWN_AT sentences or more (between
-#             C_SPEAK_P_MIN and C_SPEAK_P_MAX; back to C_SPEAK_P at each round).
+#             s, p goes up by C_SPEAK_P_STEP_UP if C said nothing in that time,
+#             and down by C_SPEAK_P_STEP_DOWN if it said C_ADAPT_DOWN_AT sentences
+#             or more; a step past C_SPEAK_P_MIN / C_SPEAK_P_MAX stops at the
+#             bound. p goes back to C_SPEAK_P at each round.
 #   "rules" : the original C (low-share trigger, experimenter-marked credit)
 C_MODE = "llm"
 C_LLM_INTERVAL = 5.0             # s between requests to the model (skipped if nothing new)
@@ -153,11 +154,12 @@ C_FALLBACK_EAGERNESS = 0.2       # the group invite, said when there is no candi
 C_MIN_EAGERNESS = 0.3            # candidates below this are logged but never said; if a
                                  # batch has only such candidates, C stays quiet (no
                                  # group invite) until the next batch
-C_SPEAK_TICK = 0.1               # s between rolls
+C_SPEAK_TICK = 0.15              # s between rolls
 C_SPEAK_P = 0.20                 # probability of speaking at each roll, at the start of a round
 C_SPEAK_P_MIN = 0.10
-C_SPEAK_P_MAX = 0.40
-C_SPEAK_P_STEP = 0.10
+C_SPEAK_P_MAX = 0.50
+C_SPEAK_P_STEP_UP = 0.10         # nothing said in C_ADAPT_EVERY s
+C_SPEAK_P_STEP_DOWN = 0.07       # C_ADAPT_DOWN_AT or more said in C_ADAPT_EVERY s
 C_ADAPT_EVERY = 30.0             # s; the first window starts when C may first speak
 C_ADAPT_DOWN_AT = 2              # this many C sentences in a window -> p goes down
 C_CANDIDATE_MAX_AGE = 30.0       # s; older candidates are dropped
@@ -184,7 +186,7 @@ LLM_LOG_DIR = "logs"             # llm_<session>.jsonl: every prompt, raw reply,
 #   {option}       one of the scenario's options, as the model named it ("the food hall");
 #   {options}      2-4 of them, joined       the program checks the option ids (A-E)
 #   {concern}      clause about an option ("the grill may take too long")
-#   {vague_point}  noun phrase: a vague feeling or preference ("the menu sounding ordinary")
+#   {vague_point}  clause after "you said that": a vague feeling or preference ("the menu sounds quite ordinary")
 #   {explanation}  clause: a plain-words reading of a vague point, may include a guess
 # Furhat looks at {name} when the wording starts with "{name},".
 C_TEMPLATES = {
@@ -211,13 +213,13 @@ C_TEMPLATES = {
         "There was a worry that {concern}. How much does that matter to everyone?",
     ],
     5: [  # ask to elaborate on something vague
-        "{name}, about {vague_point}, could you elaborate on that?",
-        "{name}, could you say more about {vague_point}?",
-        "{name}, you mentioned {vague_point}. Could you tell us more, or explain it?",
+        "{name}, you said that {vague_point}. Could you elaborate on that?",
+        "{name}, you mentioned that {vague_point}. Could you say a bit more about it?",
+        "{name}, when you said that {vague_point}, what did you have in mind?",
     ],
     6: [  # offer a plain-words reading of something vague
-        "{name}, about {vague_point}, does that mean that {explanation}?",
-        "{name}, about {vague_point}, do I understand correctly that {explanation}?",
+        "{name}, you said that {vague_point}. Does that mean that {explanation}?",
+        "{name}, when you said that {vague_point}, did you mean that {explanation}?",
     ],
 }
 

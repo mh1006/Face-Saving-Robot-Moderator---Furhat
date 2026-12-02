@@ -443,26 +443,25 @@ class CandidateGenerator:
         + "".join(f"  {k}: \"{v[0]}\"   slots: {TEMPLATE_SLOTS[k]}, eagerness\n"
                   for k, v in C.C_TEMPLATES.items()) + "\n"
         "When to use each template:\n"
-        "- 1 (credit a point): ONLY when a participant raised a concrete idea, argument or "
+        "- 1 (credit a point): when a participant raised a concrete idea, argument or "
         "piece of information, e.g. \"the food hall is really loud on Fridays\", and the "
         "others skipped it, ignored it or did not discuss it: the talk moved on without "
         "anyone responding to it. NOT when others already answered, agreed or argued with "
         "it. name = that participant.\n"
-        "- 2 (invite views on an option): the group is talking about one option right now "
+        "- 2 (invite views on an option): when the group is talking about one option right now "
         "and at least one participant has not said what they think of it. option = that "
         "option. name (optional) = a participant who has not given a view on it yet; leave "
         "it out if you are not sure.\n"
-        "- 3 (summary): the group has discussed at least two of the options. options = the "
+        "- 3 (summary): once the group has discussed at least two of the options. options = the "
         "options actually discussed, not the task itself, small talk or other things.\n"
         "- 4 (how big is a concern): ONLY when a participant voiced a concern, doubt, worry, "
         "objection or reservation about an option, also an indirect or hedged one: \"hmm, "
         "the price might be a bit much\", \"I'm not sure about the date\", \"isn't that "
         "quite far away?\". NOT for preferences, proposals, positive reasons, agreement or "
-        "neutral questions: \"I'd like the boat trip because I enjoy nature\" is NOT a "
-        "concern.\n"
+        "neutral questions.\n"
         "- 5 (ask to elaborate) and 6 (offer a reading): a participant said something vague "
         "that carries a feeling or preference but not what is behind it: \"it's not really "
-        "fun\", \"its menu sounds quite ordinary\", \"it doesn't appeal to me\", \"that "
+        "fun\", \"I'm not really used to that\", \"it doesn't appeal to me\", \"that "
         "one feels a bit much\". Template 5 asks them to say more; template 6 offers a "
         "plain-words reading for them to confirm. NOT for clear concerns (use 4) or clear "
         "points (use 1).\n\n"
@@ -503,14 +502,18 @@ class CandidateGenerator:
         "about anyone's skills, feelings or character (\"the testing involves a lot of "
         "presenting\", not \"Leo is not good at presenting\"). Never start it with 'you', "
         "'I' or 'we', never restate a wish or a reason for liking something.\n"
-        "- vague_point (templates 5 and 6): a noun phrase of at most 14 words naming the "
-        "vague thing, e.g. \"the menu sounding quite ordinary\" (it follows \"could you "
-        "say more about\").\n"
+        "- vague_point (templates 5 and 6): a short, grammatical clause of at most 14 "
+        "words, without a leading 'that', restating what the person said; it follows "
+        "\"you said that\". Refer to the person as 'you', never by name and never as 'I'; "
+        "say which option it is about instead of 'it' or 'this' when that is clear; "
+        "present tense, e.g. \"the escape room is not really your thing\", \"the menu "
+        "sounds quite ordinary\". Do not add a reason (that goes into explanation).\n"
         "- explanation (template 6): a clause of at most 16 words, without a leading "
         "'that', saying in plain words what the person probably meant; it may include a "
-        "guess at the reason, e.g. \"you would prefer something more special for our "
-        "first night out\". It may address the person as 'you'. Keep it about the options "
-        "and their wishes, never about their abilities, money troubles or character.\n"
+        "guess at the reason, e.g. \"you would prefer something calmer\". It must add "
+        "something to vague_point, not repeat it. It may address the person as 'you'. "
+        "Keep it about the options and their wishes, never about their abilities, money "
+        "troubles or character.\n"
         "- Do not invent points, concerns, opinions or facts. Return at least one "
         "candidate; if a candidate does not fit the moment, give it a low eagerness. "
         "Several candidates for the same template are allowed.\n\n"
@@ -524,10 +527,12 @@ class CandidateGenerator:
         "{\"template\": 4, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
         "away\", \"concern\": \"the escape room may be too far away\", \"eagerness\": 0.9}, "
         "{\"template\": 5, \"name\": \"Alex\", \"quote\": \"the boat trip feels a bit much "
-        "to me\", \"vague_point\": \"the boat trip feeling a bit much\", \"eagerness\": 0.5}, "
-        "{\"template\": 6, \"name\": \"Alex\", \"quote\": \"the boat trip feels a bit much "
-        "to me\", \"vague_point\": \"the boat trip feeling a bit much\", \"explanation\": "
-        "\"a whole day on a boat would be too long for you\", \"eagerness\": 0.7}]}"
+        "to me\", \"vague_point\": \"the boat trip feels a bit much to you\", "
+        "\"eagerness\": 0.5}, "
+        "{\"template\": 6, \"name\": \"Sam\", \"quote\": \"hmm, the escape room is not "
+        "really my thing\", \"vague_point\": \"the escape room is not really your thing\", "
+        "\"explanation\": \"you would rather do something calmer than puzzles against the "
+        "clock\", \"eagerness\": 0.7}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -677,6 +682,14 @@ class CandidateGenerator:
                                                C.C_MAX_VAGUE_POINT_WORDS)
             if why:
                 return None, None, f"vague_point {why}"
+            if re.match(r"(?i)^(i|i'm|i'd|i've|i'll|my|me)\b", slots["vague_point"]):
+                return None, None, (f"vague_point '{slots['vague_point']}' is in the first "
+                                    "person (it follows 'you said that')")
+            named = [n for n in names.values()
+                     if n.lower() in _words(slots["vague_point"])]
+            if named:
+                return None, None, (f"vague_point '{slots['vague_point']}' names "
+                                    f"{named[0]} (address the person as 'you')")
             if tid == 6:
                 slots["explanation"], why = _clean(item.get("explanation"),
                                                    C.C_MAX_EXPLANATION_WORDS)

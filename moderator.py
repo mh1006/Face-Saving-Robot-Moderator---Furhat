@@ -413,12 +413,12 @@ class Session:
             return
         old, n = self.c_p, self.c_window_said
         if n == 0:
-            self.c_p = min(C.C_SPEAK_P_MAX, self.c_p + C.C_SPEAK_P_STEP)
+            self.c_p = min(C.C_SPEAK_P_MAX, self.c_p + C.C_SPEAK_P_STEP_UP)
         elif n >= C.C_ADAPT_DOWN_AT:
-            self.c_p = max(C.C_SPEAK_P_MIN, self.c_p - C.C_SPEAK_P_STEP)
+            self.c_p = max(C.C_SPEAK_P_MIN, self.c_p - C.C_SPEAK_P_STEP_DOWN)
         self.c_p = round(self.c_p, 2)
         self.log("C_adapt", f"{n} said in the last {now - self.c_adapt_start:.0f} s: "
-                            f"p {old:.1f} -> {self.c_p:.1f}")
+                            f"p {old:.2f} -> {self.c_p:.2f}")
         self.c_adapt_start, self.c_window_said = now, 0
 
     def tick_c(self, now, present):
@@ -461,7 +461,7 @@ class Session:
             if not c:                    # model still working on the first batch
                 return False
             why = (f"pool E {e:.2f} -> start {start:.2f} s, silence {silence:.1f} s, "
-                   f"roll {self.c_rolls}, p {self.c_p:.1f}")
+                   f"roll {self.c_rolls}, p {self.c_p:.2f}")
             self.c_window_said += 1
             self.c_next_roll = None
             self.last_intervention = now
@@ -713,7 +713,8 @@ def main():
                           f"c_start={C.C_START_SLOW}-{C.C_START_FAST} "
                           f"c_speak_tick={C.C_SPEAK_TICK} "
                           f"c_speak_p={C.C_SPEAK_P} ({C.C_SPEAK_P_MIN}-{C.C_SPEAK_P_MAX} "
-                          f"step {C.C_SPEAK_P_STEP} every {C.C_ADAPT_EVERY:.0f} s) "
+                          f"+{C.C_SPEAK_P_STEP_UP}/-{C.C_SPEAK_P_STEP_DOWN} every "
+                          f"{C.C_ADAPT_EVERY:.0f} s) "
                           f"silence_before={C.SILENCE_BEFORE} "
                           f"window={C.WINDOW} min_elapsed={C.MIN_ELAPSED} cooldown={C.COOLDOWN} "
                           f"threshold={C.THRESHOLD} mute={C.MUTE_WHILE_ROBOT_SPEAKS} "

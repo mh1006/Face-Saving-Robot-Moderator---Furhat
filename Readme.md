@@ -111,12 +111,12 @@ With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
 * `C_GAP` s (10) after Furhat last finished speaking, the rolls start once the
   group has been silent for 1.5 - E s, E being the candidates' eagerness
   averaged as sum e^2 / sum e (leans to the high ones; `C_START_SLOW`,
-  `C_START_FAST`); then Furhat rolls every `C_SPEAK_TICK` s (0.1) and speaks with
+  `C_START_FAST`); then Furhat rolls every `C_SPEAK_TICK` s (0.15) and speaks with
   probability p per roll, until someone speaks. It picks a candidate at random
   weighted by its eagerness and says it in one of the template's wordings (not
   the one it used last time). p starts at `C_SPEAK_P` (0.2) and every
-  `C_ADAPT_EVERY` s (30) goes up by 0.1 if C said nothing, down by 0.1 if it said
-  2 sentences (between 0.1 and 0.4; `C_adapt` events in the log). Candidates
+  `C_ADAPT_EVERY` s (30) goes up by 0.1 if C said nothing, down by 0.07 if it
+  said 2 sentences (stopping at 0.1 and 0.5; `C_adapt` events in the log). Candidates
   below `C_MIN_EAGERNESS` (0.3) are never said; if the newest batch has only
   such candidates, C stays quiet. With no candidate at all (no reply yet, or
   all expired) it says the group invite (eagerness 0.2);
