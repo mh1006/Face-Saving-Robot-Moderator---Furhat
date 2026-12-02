@@ -286,10 +286,11 @@ def make_responder(name=C.RESPONDER):
 class Candidate:
     text: str             # what Furhat would say (first wording; the moderator may
                           # pick another wording of the same template when it speaks)
-    template: str         # "1".."4", or "fallback"
-    slots: dict
+    template: str         # "1".."6", or "fallback"
+    slots: dict           # filled slots, plus "quote" and the option ids (not spoken)
     created: float        # when the model's reply arrived
     batch: int = 0
+    eagerness: float = 0.0  # 0-1 from the model: how much to say it right now
 
     @property
     def key(self):
@@ -298,26 +299,58 @@ class Candidate:
         return candidate_key(self.template, self.slots)
 
 
+_NOT_IN_KEY = {"quote", "option", "options"}   # options count by their ids
+
+
 def candidate_key(template, slots):
-    vals = [str(slots[k]).lower() for k in sorted(slots) if k != "quote"]
+    vals = [str(slots[k]).lower() for k in sorted(slots) if k not in _NOT_IN_KEY]
     return f"{template}|" + "|".join(" ".join(_words(v)) for v in vals)
 
 
-TEMPLATE_NAMES = {"1": "credit", "2": "summary", "3": "concern", "4": "elaborate"}
+TEMPLATE_NAMES = {"1": "credit", "2": "invite", "3": "summary", "4": "concern",
+                  "5": "elaborate", "6": "explain"}
+TEMPLATE_SLOTS = {1: "name, quote, point", 2: "option, name (optional)", 3: "options",
+                  4: "name, quote, concern", 5: "name, quote, vague_point",
+                  6: "name, quote, vague_point, explanation"}
 
 
-def describe(template, slots):
-    """Log form of a candidate: the template and its filled slots, not a
-    wording (the wording is only picked when Furhat speaks)."""
-    order = ["name", "topic", "topics", "concern", "point", "quote"]
-    keys = [k for k in order if k in slots] + [k for k in slots if k not in order]
-    parts = [f'{k}: "{slots[k]}"' if k == "quote" else f"{k}: {slots[k]}" for k in keys]
-    return f"template {template} ({TEMPLATE_NAMES.get(str(template), template)}) | " \
+def describe(template, slots, eagerness=None):
+    """Log form of a candidate: the template, its eagerness and its filled
+    slots, not a wording (the wording is only picked when Furhat speaks)."""
+    order = ["name", "option", "options", "point", "concern", "vague_point",
+             "explanation", "quote"]
+    hidden = {"option_id", "option_ids"}
+    keys = [k for k in order if k in slots] + \
+        [k for k in slots if k not in order and k not in hidden]
+    parts = []
+    for k in keys:
+        if k == "quote":
+            parts.append(f'quote: "{slots[k]}"')
+        elif k == "option":
+            parts.append(f"option: {slots[k]} [{slots.get('option_id', '?')}]")
+        elif k == "options":
+            parts.append(f"options: {slots[k]} [{slots.get('option_ids', '?')}]")
+        else:
+            parts.append(f"{k}: {slots[k]}")
+    e = f" e={eagerness:.2f}" if eagerness is not None else ""
+    return f"template {template} ({TEMPLATE_NAMES.get(str(template), template)}){e} | " \
         + " | ".join(parts)
 
 
-def render(template, slots, variant=0):
-    """Fill one wording of a C template. template: "1".."4"."""
+_FIELD = re.compile(r"\{(\w+)\}")
+
+
+def wordings(template, slots):
+    """Indices of the template's wordings whose slots are all filled (template
+    2's last wording needs a name the model may leave out)."""
+    return [i for i, w in enumerate(C.C_TEMPLATES[int(template)])
+            if all(f in slots for f in _FIELD.findall(w))]
+
+
+def render(template, slots, variant=None):
+    """Fill one wording of a C template (default: the first one that fits)."""
+    if variant is None:
+        variant = wordings(template, slots)[0]
     return C.C_TEMPLATES[int(template)][variant].format(**slots)
 
 
@@ -378,6 +411,19 @@ def _quote_found(quote, utterances):
     return False
 
 
+def _eagerness(value):
+    """The model's eagerness -> (float in 0-1, None) or (None, reason)."""
+    if isinstance(value, bool):
+        return None, f"eagerness {value!r} is not a number"
+    try:
+        e = float(value)
+    except (TypeError, ValueError):
+        return None, f"eagerness {value!r} is not a number"
+    if e != e or not -0.05 <= e <= 1.05:   # NaN or clearly out of range
+        return None, f"eagerness {e} is not between 0 and 1"
+    return min(1.0, max(0.0, e)), None
+
+
 def _join(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
@@ -390,62 +436,96 @@ class CandidateGenerator:
     SYSTEM = (
         "You help Furhat, a social robot, moderate a small group that discusses a "
         "decision task. Fill in sentence templates using ONLY things the participants "
-        "actually said in the transcript. Reply with a JSON object and nothing else.\n\n"
+        "actually said in the transcript, and say how much Furhat should say each one "
+        "right now. Reply with a JSON object and nothing else.\n\n"
         "Templates (the program inserts your slot values and may use another wording "
         "with the same slots):\n"
-        + "".join(f"  {k}: \"{v[0]}\"\n" for k, v in C.C_TEMPLATES.items()) + "\n"
+        + "".join(f"  {k}: \"{v[0]}\"   slots: {TEMPLATE_SLOTS[k]}, eagerness\n"
+                  for k, v in C.C_TEMPLATES.items()) + "\n"
         "When to use each template:\n"
         "- 1 (credit a point): a participant raised a concrete idea, argument or piece of "
-        "information. name = that participant.\n"
-        "- 2 (summary): possible as soon as the group has discussed something.\n"
-        "- 3 (how big is a concern): ONLY when a participant voiced a concern, doubt, worry, "
+        "information, e.g. \"the food hall is really loud on Fridays\". name = that "
+        "participant.\n"
+        "- 2 (invite views on an option): the group is talking about one option right now "
+        "and at least one participant has not said what they think of it. option = that "
+        "option. name (optional) = a participant who has not given a view on it yet; leave "
+        "it out if you are not sure.\n"
+        "- 3 (summary): the group has discussed at least two of the options. options = the "
+        "options actually discussed, not the task itself, small talk or other things.\n"
+        "- 4 (how big is a concern): ONLY when a participant voiced a concern, doubt, worry, "
         "objection or reservation about an option, also an indirect or hedged one: \"hmm, "
         "the price might be a bit much\", \"I'm not sure about the date\", \"isn't that "
         "quite far away?\". NOT for preferences, proposals, positive reasons, agreement or "
         "neutral questions: \"I'd like the boat trip because I enjoy nature\" is NOT a "
-        "concern. If nobody voiced a concern, do not return template 3.\n"
-        "- 4 (ask to elaborate): ONLY when a participant mentioned something vague or "
-        "underspecified, an idea, plan, intention or proposal without the details needed "
-        "to judge it: \"maybe we could do something outdoors\", \"I have an idea for the "
-        "budget\", \"there is this place I know\". NOT for concerns (use 3) and NOT for "
-        "clear, specific proposals such as \"let's take the boat trip on Saturday\" (use 1).\n\n"
+        "concern.\n"
+        "- 5 (ask to elaborate) and 6 (offer a reading): a participant said something vague "
+        "that carries a feeling or preference but not what is behind it: \"it's not really "
+        "fun\", \"its menu sounds quite ordinary\", \"it doesn't appeal to me\", \"that "
+        "one feels a bit much\". Template 5 asks them to say more; template 6 offers a "
+        "plain-words reading for them to confirm. NOT for clear concerns (use 4) or clear "
+        "points (use 1).\n\n"
         "The transcript:\n"
         "- It comes from automatic speech recognition and can contain recognition errors. "
         "Never base a candidate on a line that is garbled, does not make sense, or is a "
         "fragment whose meaning is unclear; skip such lines.\n"
-        "- It covers the whole round. Prefer the most recent turns; use older turns mainly "
-        "as background.\n"
+        "- It covers the whole round, with each line's time relative to now. Base "
+        "candidates on what the group is talking about NOW: the last few turns, roughly "
+        "the last 30-60 seconds. Older turns are background. Do not bring back a point, "
+        "concern or option the group has already left behind, even if nobody answered it; "
+        "if you do return one, give it a low eagerness.\n"
         "- Lines by Furhat are what the robot already said. Never return a candidate that "
         "repeats or is close in meaning to something Furhat already said, for example the "
-        "same person's same point, the same concern, or a summary of the same topics.\n\n"
+        "same person's same point, the same concern, or a summary of the same options.\n\n"
+        "eagerness (every candidate): a number from 0 to 1, how much Furhat should say this "
+        "sentence if the group fell silent right now. 1 = it fits this moment very well, "
+        "0 = it does not fit at all. The hotter the topic, the higher: about what was just "
+        "said (last ~20 s) and still being discussed, and saying it would help the group: "
+        "0.8-1. Relevant but a bit older or less useful: 0.4-0.7. The group has moved on, "
+        "someone already answered it, or it is about older turns: 0-0.3. Use the whole "
+        "range; do not give every candidate the same number.\n\n"
         "Slot rules:\n"
-        "- name: exactly one of the participant names given, the person who said it. "
-        "Never the speaker '?' (unknown) or Furhat.\n"
-        "- quote (templates 1, 3 and 4): the words from that person's transcript line that "
-        "the candidate is based on, copied exactly, 3-20 words.\n"
-        "- topic: a short noun phrase of 1-6 words, e.g. \"the price\". If it is one of "
-        "the options, use the option's name.\n"
-        "- topics: a list of 2-4 short noun phrases (1-6 words each) for what the group "
-        "has discussed so far.\n"
+        "- name: exactly one of the participant names given (in templates 1, 4, 5 and 6 the "
+        "person who said it). Never the speaker '?' (unknown) or Furhat.\n"
+        "- quote (templates 1, 4, 5 and 6): the words from that person's transcript line "
+        "that the candidate is based on, copied exactly, 3-20 words.\n"
+        "- point: a noun phrase of at most 10 words for the point raised, e.g. \"the food "
+        "hall being loud on Fridays\".\n"
+        "- option (template 2) and options (template 3, a list of 2-4): each one of the "
+        "options listed for the task, as an object {\"id\": the option's letter, \"name\": "
+        "how to say it}. name = the option's name or a short form of it, or the words the "
+        "participants use for it, 1-6 words (\"the food hall\", \"the student "
+        "restaurant\"). Never anything that is not one of the listed options.\n"
         "- concern: a short clause of at most 14 words stating the concern in the third "
         "person, without a leading 'that', e.g. \"the boat trip may be too expensive\". "
         "Phrase it about the option or the plan, never about a person: no names, nothing "
         "about anyone's skills, feelings or character (\"the testing involves a lot of "
         "presenting\", not \"Leo is not good at presenting\"). Never start it with 'you', "
         "'I' or 'we', never restate a wish or a reason for liking something.\n"
-        "- point (template 4): a noun phrase of at most 14 words naming the vague thing, "
-        "e.g. \"doing something outdoors\" or \"your idea for the budget\" (it follows "
-        "\"could you say more about\").\n"
-        "- Do not invent points, concerns, opinions or facts. Skip a template the "
-        "transcript does not support; returning only template 2 is fine. Return at least "
-        "one candidate; several for the same template are allowed.\n\n"
-        "Format: {\"candidates\": [{\"template\": 1, \"name\": \"Alex\", \"quote\": "
-        "\"we could do the cooking class on Friday\", \"topic\": \"the cooking class\"}, "
-        "{\"template\": 2, \"topics\": [\"the price\", \"the date\"]}, "
-        "{\"template\": 3, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
-        "away\", \"concern\": \"the escape room may be too far away\"}, "
-        "{\"template\": 4, \"name\": \"Alex\", \"quote\": \"maybe we could do something "
-        "outdoors\", \"point\": \"doing something outdoors\"}]}"
+        "- vague_point (templates 5 and 6): a noun phrase of at most 14 words naming the "
+        "vague thing, e.g. \"the menu sounding quite ordinary\" (it follows \"could you "
+        "say more about\").\n"
+        "- explanation (template 6): a clause of at most 16 words, without a leading "
+        "'that', saying in plain words what the person probably meant; it may include a "
+        "guess at the reason, e.g. \"you would prefer something more special for our "
+        "first night out\". It may address the person as 'you'. Keep it about the options "
+        "and their wishes, never about their abilities, money troubles or character.\n"
+        "- Do not invent points, concerns, opinions or facts. Return at least one "
+        "candidate; if a candidate does not fit the moment, give it a low eagerness. "
+        "Several candidates for the same template are allowed.\n\n"
+        "Format: {\"candidates\": ["
+        "{\"template\": 1, \"name\": \"Alex\", \"quote\": \"the cooking class is only on "
+        "Fridays\", \"point\": \"the cooking class being only on Fridays\", \"eagerness\": 0.6}, "
+        "{\"template\": 2, \"option\": {\"id\": \"B\", \"name\": \"the boat trip\"}, "
+        "\"name\": \"Sam\", \"eagerness\": 0.8}, "
+        "{\"template\": 3, \"options\": [{\"id\": \"A\", \"name\": \"the escape room\"}, "
+        "{\"id\": \"B\", \"name\": \"the boat trip\"}], \"eagerness\": 0.3}, "
+        "{\"template\": 4, \"name\": \"Sam\", \"quote\": \"isn't the escape room quite far "
+        "away\", \"concern\": \"the escape room may be too far away\", \"eagerness\": 0.9}, "
+        "{\"template\": 5, \"name\": \"Alex\", \"quote\": \"the boat trip feels a bit much "
+        "to me\", \"vague_point\": \"the boat trip feeling a bit much\", \"eagerness\": 0.5}, "
+        "{\"template\": 6, \"name\": \"Alex\", \"quote\": \"the boat trip feels a bit much "
+        "to me\", \"vague_point\": \"the boat trip feeling a bit much\", \"explanation\": "
+        "\"a whole day on a boat would be too long for you\", \"eagerness\": 0.7}]}"
     )
 
     def __init__(self, log, jsonl_path=None, url=C.LLM_URL, model=C.LLM_MODEL,
@@ -467,18 +547,21 @@ class CandidateGenerator:
                 continue                 # "?" and outsiders never reach the model
             who = C.ROBOT_LABEL if u.robot else u.speaker
             lines.append(f"[{u.t1 - now:+.0f}s] {who}: {u.text}")
-        user = (f"Task given to the group: {scenario['intro']}\n{options_text(scenario)}"
+        user = (f"{options_text(scenario)}"
                 f"Participants: {', '.join(participants)}\n\n"
                 "Transcript (seconds relative to now):\n"
                 + "\n".join(lines) + "\n\nReturn the JSON object now.")
         return [{"role": "system", "content": self.SYSTEM},
                 {"role": "user", "content": user}]
 
-    def parse(self, raw, participants, spoke):
+    def parse(self, raw, participants, spoke, options=()):
         """raw reply -> (candidates, rejected). `spoke` = name -> texts of that
-        person's utterances in the transcript that was sent; only they may be named,
-        and their quote must be found in one of those utterances."""
+        person's utterances in the transcript that was sent; only they may be named
+        in templates 1, 4, 5 and 6, and their quote must be found in one of those
+        utterances. `options` = the scenario's options; templates 2 and 3 may only
+        name those (checked by id)."""
         names = {p.lower(): p for p in participants}
+        opt_ids = {str(o["id"]).strip().upper() for o in options}
         try:
             data = json.loads(raw)
         except ValueError:
@@ -496,11 +579,13 @@ class CandidateGenerator:
         now = time.time()
         out, rejected, seen = [], [], set()
         for item in items:
-            text, slots, why = self._build(item, names, spoke)
+            text, slots, why = self._build(item, names, spoke, opt_ids)
+            if not why:
+                eagerness, why = _eagerness(item.get("eagerness"))
             if why:
                 rejected.append({"item": item, "reason": why})
                 continue
-            c = Candidate(text, str(item["template"]), slots, now, self.batches)
+            c = Candidate(text, str(item["template"]), slots, now, self.batches, eagerness)
             if c.key in seen:
                 rejected.append({"item": item, "reason": "duplicate"})
             else:
@@ -508,7 +593,20 @@ class CandidateGenerator:
                 out.append(c)
         return out, rejected
 
-    def _build(self, item, names, spoke):
+    @staticmethod
+    def _option(value, opt_ids):
+        """{"id": "C", "name": "the table grill"} -> (id, name, None) or (.., reason)."""
+        if not isinstance(value, dict):
+            return None, None, f"not an object with id and name: {value!r}"
+        oid = str(value.get("id", "")).strip().upper()
+        if oid not in opt_ids:
+            return None, None, f"id {value.get('id')!r} is not one of the options {sorted(opt_ids)}"
+        label, why = _clean(value.get("name"), C.C_MAX_OPTION_WORDS)
+        if why:
+            return None, None, f"name {why}"
+        return oid, label, None
+
+    def _build(self, item, names, spoke, opt_ids=frozenset()):
         """One JSON item -> (text, slots, None) or (None, None, reason)."""
         if not isinstance(item, dict):
             return None, None, "item is not an object"
@@ -519,7 +617,7 @@ class CandidateGenerator:
         if tid not in C.C_TEMPLATES:
             return None, None, f"unknown template {tid}"
         slots = {}
-        if tid in (1, 3, 4):
+        if tid in (1, 4, 5, 6):          # about something one person said
             name = names.get(str(item.get("name", "")).strip().lower())
             if not name:
                 return None, None, f"name {item.get('name')!r} is not a participant"
@@ -531,12 +629,37 @@ class CandidateGenerator:
                 return None, None, f"quote {quote!r} not found in {name}'s lines"
             slots["quote"] = quote.strip()
         if tid == 1:
-            slots["topic"], why = _clean(item.get("topic"), C.C_MAX_TOPIC_WORDS)
+            slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
             if why:
-                return None, None, f"topic {why}"
+                return None, None, f"point {why}"
+        elif tid == 2:
+            oid, label, why = self._option(item.get("option"), opt_ids)
+            if why:
+                return None, None, f"option {why}"
+            slots["option"], slots["option_id"] = label, oid
+            if item.get("name"):         # optional: someone who has not given a view yet
+                name = names.get(str(item["name"]).strip().lower())
+                if not name:
+                    return None, None, f"name {item.get('name')!r} is not a participant"
+                slots["name"] = name
         elif tid == 3:
-            slots["concern"], why = _clean(item.get("concern", item.get("point")),
-                                           C.C_MAX_CONCERN_WORDS)
+            raw_opts = item.get("options")
+            if not isinstance(raw_opts, list):
+                return None, None, "options is not a list"
+            ids, labels = [], []
+            for o in raw_opts:
+                oid, label, why = self._option(o, opt_ids)
+                if why:
+                    return None, None, f"options: {why}"
+                if oid not in ids:
+                    ids.append(oid)
+                    labels.append(label)
+            if len(ids) < 2:
+                return None, None, f"options: {len(ids)} distinct option(s), need at least 2"
+            ids, labels = ids[:C.C_MAX_OPTIONS], labels[:C.C_MAX_OPTIONS]
+            slots["options"], slots["option_ids"] = _join(labels), ",".join(sorted(ids))
+        elif tid == 4:
+            slots["concern"], why = _clean(item.get("concern"), C.C_MAX_CONCERN_WORDS)
             if why:
                 return None, None, f"concern {why}"
             if re.match(r"(?i)^(you|your|i|i'm|i'd|we|my)\b", slots["concern"]):
@@ -547,25 +670,21 @@ class CandidateGenerator:
             if named:
                 return None, None, (f"concern '{slots['concern']}' names {named[0]} "
                                     "(must be about the option, not a person)")
-        elif tid == 4:
-            slots["point"], why = _clean(item.get("point"), C.C_MAX_POINT_WORDS)
+        elif tid in (5, 6):
+            slots["vague_point"], why = _clean(item.get("vague_point"),
+                                               C.C_MAX_VAGUE_POINT_WORDS)
             if why:
-                return None, None, f"point {why}"
-        elif tid == 2:
-            raw_topics = item.get("topics")
-            if isinstance(raw_topics, str):
-                raw_topics = [raw_topics]
-            if not isinstance(raw_topics, list) or not raw_topics:
-                return None, None, "topics missing"
-            topics = []
-            for t in raw_topics:
-                t, why = _clean(t, C.C_MAX_TOPIC_WORDS)
+                return None, None, f"vague_point {why}"
+            if tid == 6:
+                slots["explanation"], why = _clean(item.get("explanation"),
+                                                   C.C_MAX_EXPLANATION_WORDS)
                 if why:
-                    return None, None, f"topics {why}"
-                if t.lower() not in (x.lower() for x in topics):
-                    topics.append(t)
-            topics = topics[:C.C_MAX_TOPICS]
-            slots["topics"] = _join(topics)
+                    return None, None, f"explanation {why}"
+                named = [n for n in names.values()
+                         if n.lower() in _words(slots["explanation"])]
+                if named:
+                    return None, None, (f"explanation '{slots['explanation']}' names "
+                                        f"{named[0]} (address the person as 'you')")
         return render(tid, slots), slots, None
 
     def generate(self, participants, scenario, history, phase="", policy=""):
@@ -594,12 +713,13 @@ class CandidateGenerator:
                 if meta.get("stop_reason"):
                     info["stop_reason"] = meta["stop_reason"]   # "max_tokens" = reply cut off
                 info["raw"] = raw
-                cands, info["rejected"] = self.parse(raw, participants, spoke)
+                cands, info["rejected"] = self.parse(raw, participants, spoke,
+                                                     scenario.get("options") or [])
             except Exception as e:
                 info["error"] = f"{type(e).__name__}: {e}"
         info["latency_s"] = round(time.time() - now, 3)
-        info["candidates"] = [{"template": c.template, "text": c.text, "slots": c.slots}
-                              for c in cands]
+        info["candidates"] = [{"template": c.template, "eagerness": c.eagerness,
+                               "text": c.text, "slots": c.slots} for c in cands]
         if self.path:
             with self.file_lock, open(self.path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(info, ensure_ascii=False) + "\n")

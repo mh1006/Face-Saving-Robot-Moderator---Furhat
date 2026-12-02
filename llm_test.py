@@ -26,7 +26,8 @@ import urllib.request
 from urllib.parse import urlparse
 
 import config as C
-from dialogue import ANTHROPIC_VERSION, USER_AGENT, CandidateGenerator, Utterance, api_key, chat, is_anthropic
+from dialogue import (ANTHROPIC_VERSION, USER_AGENT, CandidateGenerator, Utterance, api_key,
+                      chat, describe, is_anthropic)
 
 # ---- scripted discussion for --c-script ------------------------------------
 # Scenario "8" (splitting a course project), about 120 s, three members with
@@ -114,9 +115,7 @@ def run_c_script(url, model, key_env, fast=False):
             for c in cands:
                 totals["ok"] += 1
                 by_template[c.template] = by_template.get(c.template, 0) + 1
-                q, who = c.slots.get("quote"), c.slots.get("name")
-                said = f'   <- {who}: "{q}"' if q else ""
-                print(f"   OK  {c.template}: {c.text}{said}")
+                print(f"   OK  {describe(c.template, c.slots, c.eagerness)}")
             for r in info["rejected"]:
                 totals["rej"] += 1
                 print(f"   REJ {r['reason']}")

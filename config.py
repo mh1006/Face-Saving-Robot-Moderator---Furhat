@@ -124,22 +124,30 @@ TRANSCRIPT_DIR = "logs"          # who-said-what CSV per session
 
 # ---- policy C with the chat model (lab 1) -------------------------------------
 #   "llm"   : every C_LLM_INTERVAL s (if something new was said) the model fills
-#             the C_TEMPLATES from the round's transcript. Once C_GAP s have
-#             passed since Furhat last spoke and the group has been silent for
-#             C_SPEAK_AFTER s, Furhat rolls a die every C_SPEAK_TICK s and speaks
-#             with probability p per roll, until someone speaks (p = 0.2: 1.0 s
-#             20%, 1.2 s 49%, 1.5 s 74%, 2.0 s 91%). Every C_ADAPT_EVERY s, p goes
-#             up by C_SPEAK_P_STEP if C said nothing in that time, and down by it
-#             if C said C_ADAPT_DOWN_AT sentences or more (between C_SPEAK_P_MIN
-#             and C_SPEAK_P_MAX; back to C_SPEAK_P at each round). It says one
-#             candidate picked uniformly at random, or the group invite if there
-#             is none.
+#             the C_TEMPLATES from the round's transcript and gives each
+#             candidate an eagerness, 0-1: how much Furhat should say it right now.
+#             Once C_GAP s have passed since Furhat last spoke, the rolls start
+#             when the group has been silent for
+#                 C_START_SLOW - (C_START_SLOW - C_START_FAST) * E    (1.5 - E s)
+#             where E is the pool's eagerness, the mean of the candidates'
+#             eagerness weighted by itself (sum e^2 / sum e: leans to the high
+#             ones; it is the expected eagerness of the candidate that is picked).
+#             Then Furhat rolls a die every C_SPEAK_TICK s and speaks with
+#             probability p per roll, until someone speaks (p = 0.2: 0.2 s after
+#             the start 49%, 0.5 s 74%, 1.0 s 91%). The candidate is picked at
+#             random weighted by its eagerness; with no candidate it says the
+#             group invite (eagerness C_FALLBACK_EAGERNESS). Every C_ADAPT_EVERY
+#             s, p goes up by C_SPEAK_P_STEP if C said nothing in that time, and
+#             down by it if C said C_ADAPT_DOWN_AT sentences or more (between
+#             C_SPEAK_P_MIN and C_SPEAK_P_MAX; back to C_SPEAK_P at each round).
 #   "rules" : the original C (low-share trigger, experimenter-marked credit)
 C_MODE = "llm"
 C_LLM_INTERVAL = 5.0             # s between requests to the model (skipped if nothing new)
 C_CONTEXT_S = None               # transcript seconds sent; None = the whole round
 C_GAP = 10.0                     # s after Furhat's last speech before C may speak again
-C_SPEAK_AFTER = 1.0              # s of group silence before the first roll
+C_START_SLOW = 1.5               # s of group silence before the first roll at eagerness 0
+C_START_FAST = 0.5               # ... and at eagerness 1 (linear in between)
+C_FALLBACK_EAGERNESS = 0.2       # the group invite, said when there is no candidate
 C_SPEAK_TICK = 0.1               # s between rolls
 C_SPEAK_P = 0.20                 # probability of speaking at each roll, at the start of a round
 C_SPEAK_P_MIN = 0.10
@@ -153,48 +161,58 @@ C_LLM_MAX_TOKENS = 1500          # Claude counts its (hidden) thinking toward th
                                  # too low and the reply is cut off (stop_reason max_tokens)
 C_LLM_EFFORT = "low"             # Claude: low | medium | high; less effort = less thinking, faster
 C_LLM_TEMPERATURE = 0.4          # OpenAI-compatible endpoints only; Claude models get none
-C_MAX_TOPIC_WORDS = 6            # longer slot fillers are rejected
+C_MAX_POINT_WORDS = 10           # longer slot fillers are rejected
+C_MAX_OPTION_WORDS = 6
 C_MAX_CONCERN_WORDS = 14
-C_MAX_POINT_WORDS = 14          # template 4
-C_QUOTE_MATCH = 0.8              # templates 1, 3, 4: share of the quote's words that must
+C_MAX_VAGUE_POINT_WORDS = 14
+C_MAX_EXPLANATION_WORDS = 16
+C_QUOTE_MATCH = 0.8              # templates 1, 4, 5, 6: share of the quote's words that must
                                  # appear in one utterance of the named person
-C_MAX_TOPICS = 4                 # template 2 lists at most this many topics
+C_MAX_OPTIONS = 4                # template 3 lists at most this many options (at least 2)
 LLM_LOG_DIR = "logs"             # llm_<session>.jsonl: every prompt, raw reply, parsed result
 # Template ids are what the model returns; {slots} are filled by the program
-# from the model's JSON. Each template has several wordings; Furhat uses a
-# random one, not the one it used last time for that template. The first
-# wording of each template is the original one.
-#   {name}    a participant who said it      {topic}  short noun phrase
-#   {topics}  2-4 noun phrases, joined       {concern} clause about an option ("that ..." form)
-#   {point}   noun phrase ("doing something outdoors", "your idea for the budget")
+# from the model's JSON. Each template has several wordings; when Furhat speaks
+# it picks one at random among those whose slots are filled, not the one it
+# used last time for that template. The model only sees the first wording.
+#   {name}         a participant (who said it; in 2: someone who has not given a view yet)
+#   {point}        noun phrase: a concrete point someone raised ("the food hall being loud on Fridays")
+#   {option}       one of the scenario's options, as the model named it ("the food hall");
+#   {options}      2-4 of them, joined       the program checks the option ids (A-E)
+#   {concern}      clause about an option ("the grill may take too long")
+#   {vague_point}  noun phrase: a vague feeling or preference ("the menu sounding ordinary")
+#   {explanation}  clause: a plain-words reading of a vague point, may include a guess
+# Furhat looks at {name} when the wording starts with "{name},".
 C_TEMPLATES = {
     1: [  # credit a point
-        "I heard {name} raise a point about {topic}. How do the others see that?",
-        "{name} brought up {topic}. What do the rest of you think?",
-        "{name} mentioned {topic}. How does that sound to everyone?",
-        "Thanks, {name}, for raising {topic}. Other thoughts?",
-        "Picking up on {name}'s point about {topic}: what do you all think?",
+        "I heard {name} raise a point about {point}. How do the others see that?",
+        "{name} brought up {point}. What do the rest of you think?",
+        "{name} mentioned {point}. How does that sound to everyone?",
     ],
-    2: [  # summary
-        "So far, we have discussed {topics}. Does anyone else have any other points?",
-        "So far we've covered {topics}. Anything missing?",
-        "We've talked about {topics}. What else should we consider?",
-        "Quick recap: {topics}. Anything to add?",
-        "We've heard about {topics} so far. Any other thoughts?",
+    2: [  # invite views on the option being discussed; only the last wording needs {name}
+        "About {option}, does anyone have more to say?",
+        "About {option}, are there any other opinions?",
+        "{name}, we haven't heard your view on {option} yet. Do you agree with the others, or do you have something to add?",
     ],
-    3: [  # how big is a concern; only the first wording names the person
+    3: [  # summary of the options discussed
+        "So far, we have discussed {options}. Are there any other options?",
+        "So far we've covered {options}. Do we have any other choices?",
+        "We've talked about {options}. What else should we consider?",
+        "Quick recap: {options}. Anything to add?",
+    ],
+    4: [  # how big is a concern; only the first wording names the person
         "{name}, about the concern you mentioned that {concern}, is this a big or small problem?",
         "One concern was that {concern}. How big a problem is that for us?",
-        "It came up that {concern}. Should we look at that more closely?",
-        "Someone mentioned that {concern}. Is that a deal-breaker, or can we work around it?",
+        "Someone mentioned that {concern}. How much do you care about it?",
         "There was a worry that {concern}. How much does that matter to everyone?",
     ],
-    4: [  # ask to elaborate on something vague
-        "{name}, about {point}, could you elaborate on that?",
-        "{name}, could you say more about {point}?",
-        "{name}, what did you have in mind with {point}?",
-        "{name}, how would {point} work?",
-        "That sounds interesting, {name}. Tell us more about {point}?",
+    5: [  # ask to elaborate on something vague
+        "{name}, about {vague_point}, could you elaborate on that?",
+        "{name}, could you say more about {vague_point}?",
+        "{name}, you mentioned {vague_point}. Could you tell us more, or explain it?",
+    ],
+    6: [  # offer a plain-words reading of something vague
+        "{name}, about {vague_point}, does that mean that {explanation}?",
+        "{name}, about {vague_point}, do I understand correctly that {explanation}?",
     ],
 }
 
