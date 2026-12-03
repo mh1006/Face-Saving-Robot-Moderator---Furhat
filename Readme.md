@@ -98,7 +98,8 @@ never in these files: Furhat must not know anyone's hidden preferences.
 ### Policies B and C with a chat model (lab 1)
 
 B and C share everything below; they differ only in the wordings Furhat may
-use (`C_TEMPLATES`): B names the person and looks at them ("Yukie, what do you
+use, kept in separate blocks in `config.py` (`C_WORDINGS_SHARED`, `C_WORDINGS_B`,
+`C_WORDINGS_C`): B names the person and looks at them ("Yukie, what do you
 think about ..."), C names no one ("About ..., does anyone have more to say?").
 Crediting a point and the summary are the same in both.
 
@@ -106,7 +107,7 @@ With `C_MODE = "llm"` (default; `--c-mode rules` gives the original C):
 
 * every `C_LLM_INTERVAL` s (5) during a round in policy C, the whole round's
   transcript goes to the chat model in the background (skipped if nothing new
-  was recognized); the model fills the slots of the six `C_TEMPLATES` (credit a
+  was recognized); the model fills the slots of the six templates (credit a
   point, invite views on an option, summary of options, how big is a concern,
   ask to elaborate, offer a reading) and gives each candidate an eagerness 0-1
   (how much Furhat should say it right now); the program checks each slot (a

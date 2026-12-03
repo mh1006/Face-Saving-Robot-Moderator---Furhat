@@ -32,7 +32,8 @@ import time
 import config as C
 import readchar
 from dialogue import (Candidate, CandidateGenerator, Context, Transcript, Utterance, api_key,
-                      describe, make_responder, render, wordings)
+                      describe, make_responder, render, wording_list,
+                      wordings)
 from robot import FakeFurhat, FurhatAsr, FurhatRealtime, Robot
 from voice import LocalMicSource, SimSource, SpeechTracker, UdpSource
 
@@ -92,7 +93,7 @@ class Session:
         self.c_waiting_logged = False
         self.c_said = set()              # Candidate.key of C sentences said in this round
         self.c_low_batch = False         # the newest batch had only candidates below C_MIN_EAGERNESS
-        self.c_last_variant = {}         # template -> wording index used last
+        self.c_last_variant = {}         # (policy, template) -> wording index used last
         self.c_next_roll = None          # time of the next speak/no-speak roll
         self.c_roll_silence = 0.0        # start of the silence the rolls belong to
         self.c_rolls = 0
@@ -408,10 +409,11 @@ class Session:
             text, variant = c.text, None
         else:
             fits = wordings(c.template, c.slots, self.policy)
-            choices = [i for i in fits if i != self.c_last_variant.get(c.template)] or fits
+            last = self.c_last_variant.get((self.policy, c.template))
+            choices = [i for i in fits if i != last] or fits
             variant = random.choice(choices)
-            self.c_last_variant[c.template] = variant
-            text = render(c.template, c.slots, variant)
+            self.c_last_variant[(self.policy, c.template)] = variant
+            text = render(c.template, c.slots, variant, self.policy)
             self.c_said.add(c.key)
         self.log("C_say", f"template {c.template}"
                           + (f" wording {variant + 1}" if variant is not None else "")
@@ -419,7 +421,7 @@ class Session:
                           + f" (batch {c.batch}, {time.time() - c.created:.1f} s old, {left} left"
                           + (f", {why}" if why else "") + f"): {text}")
         # look at the person when the wording addresses them ("{name}, ...")
-        if variant is not None and C.C_TEMPLATES[int(c.template)][variant].startswith("{name},"):
+        if variant is not None and wording_list(c.template, self.policy)[variant].startswith("{name},"):
             self.robot.attend_participant(c.slots["name"])
         done = self.robot.speak("C_llm", text=text)
         if done and c.template == "fallback":

@@ -8,7 +8,7 @@ Responder  : turns a Context (transcript, shares, scenario, ...) into one line
              registering it in make_responder(); the moderator only calls
              reply(ctx) and speaks the result.
 CandidateGenerator : policy C with a chat model (config.C_MODE = "llm"): the
-             model fills the slots of config.C_TEMPLATES from the transcript;
+             model fills the slots of the templates (config.C_WORDINGS) from the transcript;
              the program checks every slot and builds the sentences.
 chat()     : one request to Claude's Messages API (api.anthropic.com) or to any
              OpenAI-compatible chat endpoint (Groq, OpenAI, Ollama).
@@ -340,27 +340,23 @@ def describe(template, slots, eagerness=None):
 _FIELD = re.compile(r"\{(\w+)\}")
 
 
+def wording_list(template, policy=None):
+    """The wordings policy B or C may use for a template (C when policy is None)."""
+    return C.C_WORDINGS["B" if policy == "B" else "C"][int(template)]
+
+
 def wordings(template, slots, policy=None):
-    """Indices of the template's wordings whose slots are all filled (template
-    2's named wordings need a name the model may leave out) and that the policy
-    allows: outside C_SHARED_TEMPLATES, B only those that start with "{name},"
-    (Furhat names the person), C only the others; None = any."""
-    out = []
-    for i, w in enumerate(C.C_TEMPLATES[int(template)]):
-        if not all(f in slots for f in _FIELD.findall(w)):
-            continue
-        if policy in ("B", "C") and int(template) not in C.C_SHARED_TEMPLATES \
-                and w.startswith("{name},") != (policy == "B"):
-            continue
-        out.append(i)
-    return out
+    """Indices into wording_list(template, policy) of the wordings whose slots
+    are all filled (B's template 2 needs a name the model may leave out)."""
+    return [i for i, w in enumerate(wording_list(template, policy))
+            if all(f in slots for f in _FIELD.findall(w))]
 
 
-def render(template, slots, variant=None):
-    """Fill one wording of a C template (default: the first one that fits)."""
+def render(template, slots, variant=None, policy=None):
+    """Fill one wording of a template (default: the first one that fits)."""
     if variant is None:
-        variant = wordings(template, slots)[0]
-    return C.C_TEMPLATES[int(template)][variant].format(**slots)
+        variant = wordings(template, slots, policy)[0]
+    return wording_list(template, policy)[variant].format(**slots)
 
 
 def _clean(value, max_words):
@@ -454,7 +450,7 @@ def _join(items):
 
 
 class CandidateGenerator:
-    """Asks the chat model to fill config.C_TEMPLATES and turns its JSON reply
+    """Asks the chat model to fill the templates (config.C_WORDINGS) and turns its JSON reply
     into checked Candidates. Every request (prompt, raw reply, parsed and
     rejected items, latency, error) is appended to a JSONL file."""
 
@@ -466,7 +462,7 @@ class CandidateGenerator:
         "Templates (the program inserts your slot values and may use another wording "
         "with the same slots):\n"
         + "".join(f"  {k}: \"{v[0]}\"   slots: {TEMPLATE_SLOTS[k]}, eagerness\n"
-                  for k, v in C.C_TEMPLATES.items()) + "\n"
+                  for k, v in C.C_WORDINGS["C"].items()) + "\n"
         "When to use each template:\n"
         "- 1 (credit a point): when a participant raised a concrete idea, argument or "
         "piece of information, e.g. \"the food hall is really loud on Fridays\", and the "
@@ -647,7 +643,7 @@ class CandidateGenerator:
             tid = int(item.get("template"))
         except (TypeError, ValueError):
             return None, None, f"bad template id {item.get('template')!r}"
-        if tid not in C.C_TEMPLATES:
+        if tid not in C.C_TEMPLATE_NAMES:
             return None, None, f"unknown template {tid}"
         slots = {}
         if tid in (1, 4, 5, 6):          # about something one person said
