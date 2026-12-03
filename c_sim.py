@@ -18,7 +18,7 @@ microphone or speech recognition, and a simulated clock.
 
 With --transcript, the lines come from a replay CSV (replay.py: round, t0, t1,
 speaker, text; times from the round start) with their real timing instead of
-a script; the scenario follows the round (1 = club activity, 2 = restaurant)
+a script; the scenario follows the round (1 = club activity, 2 = restaurant, 3 = seaside trip)
 unless --scenario is given. Each line is shown with its time in the recording.
 
 Writes logs/csim_<time>.csv (events, simulated seconds), logs/llm_csim_<time>.jsonl

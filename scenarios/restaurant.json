@@ -1,36 +1,37 @@
 {
   "key": "2",
   "name": "restaurant",
-  "intro": "The three of you have just moved to Sweden for a one-year exchange and are sharing a flat. This Friday you want to go out for dinner together for the first time. You have shortlisted five restaurants. Everyone pays for their own meal. Please agree on one restaurant that the three of you will go to together. You have up to six minutes to reach an agreement. Let's start.",
+  "intro": "You and your two new flatmates have just moved to Sweden for a one-year exchange. This Friday is your first dinner out together, and everyone pays for their own meal. Please agree on one restaurant that you and your flatmates will go to together. You have up to six minutes to reach an agreement. Let's start.",
   "options": [
     {
       "id": "A",
-      "name": "the Hamnhallen food hall",
-      "description": "about 20 food stalls under one roof; each person orders at the counters, then you find seats together; lively on Friday evenings; 25 minutes by tram; about 150 kr per person"
+      "name": "Hamnhallen",
+      "description": "a busy indoor market with about 20 food stands"
     },
     {
       "id": "B",
       "name": "Café Lindgården",
-      "description": "a small bistro near the flat with a short, changing menu of home-style dishes; quiet; 5 minutes' walk; about 140 kr per person"
+      "description": "a small, quiet café next to your flat"
     },
     {
       "id": "C",
-      "name": "the Glöd table grill",
-      "description": "you grill meat, fish and vegetables yourselves on a grill built into the table; a meal takes about two hours; 15 minutes by bus; about 280 kr per person"
+      "name": "Glöd",
+      "description": "a grill-it-yourself restaurant; dinner takes about two hours"
     },
     {
       "id": "D",
       "name": "Studentköket",
-      "description": "a university restaurant run by catering students, three main dishes each evening; relaxed; 10 minutes' walk; closes at 20:00; about 120 kr per person"
+      "description": "a cheap student restaurant on campus"
     },
     {
       "id": "E",
       "name": "Stugan",
-      "description": "a traditional Swedish restaurant in the old town with a three-course set menu of classic Swedish dishes; 15 minutes by tram; 595 kr per person"
+      "description": "a traditional Swedish restaurant with a fixed three-course menu"
     }
   ],
   "facts": [
     "The group needs to agree on one of the five restaurants.",
+    "This Friday is your first dinner out together.",
     "Everyone pays for their own meal.",
     "You have up to six minutes to reach an agreement."
   ]

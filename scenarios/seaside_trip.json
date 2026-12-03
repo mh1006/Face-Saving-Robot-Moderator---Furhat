@@ -1,0 +1,38 @@
+{
+  "key": "3",
+  "name": "seaside_trip",
+  "intro": "You and two classmates are on a day trip to a seaside city. It is a mild, sunny winter afternoon. It is three o'clock, and your train home leaves at five, so there is time for only one more place. Please agree on one place that the three of you will visit together. You have up to six minutes to reach an agreement. Let's start.",
+  "options": [
+    {
+      "id": "A",
+      "name": "the harbour boat tour",
+      "description": "a one-hour boat trip around the harbour"
+    },
+    {
+      "id": "B",
+      "name": "the covered market",
+      "description": "an indoor market with food stalls and places to sit"
+    },
+    {
+      "id": "C",
+      "name": "the city museum",
+      "description": "a local history museum in the old town"
+    },
+    {
+      "id": "D",
+      "name": "the seaside park",
+      "description": "a park by the water, good for a walk or a rest"
+    },
+    {
+      "id": "E",
+      "name": "the glass-floor tower",
+      "description": "a viewing tower with a glass floor at the top"
+    }
+  ],
+  "facts": [
+    "The group needs to agree on one of the five places.",
+    "It is a mild, sunny winter afternoon.",
+    "It is 15:00 and the train home leaves at 17:00, so there is time for only one more place.",
+    "You have up to six minutes to reach an agreement."
+  ]
+}

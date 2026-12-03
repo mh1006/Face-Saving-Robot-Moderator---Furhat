@@ -1,37 +1,38 @@
 {
   "key": "1",
   "name": "club_activity",
-  "intro": "Your university student club has received a budget of 2000 dollars to organise one activity for the semester. The club committee has shortlisted five possible activities. Please agree on one activity that your group will organise together. You have up to six minutes to reach an agreement. Let's start.",
+  "intro": "Your university club has received 2,000 dollars to organise one activity this semester. The three of you are responsible for choosing and organising it. Please agree on one activity that your group will organise together. You have up to six minutes to reach an agreement. Let's start.",
   "options": [
     {
       "id": "A",
       "name": "the Networking Dinner",
-      "description": "a formal dinner where students can meet industry professionals and alumni"
+      "description": "a dinner with industry professionals and alumni"
     },
     {
       "id": "B",
       "name": "the Outdoor Adventure Day",
-      "description": "a day trip with hiking, team-bonding activities and a picnic"
+      "description": "hiking, team activities and a picnic"
     },
     {
       "id": "C",
       "name": "the Technical Workshop",
-      "description": "an industry expert runs a hands-on workshop where students learn practical skills"
+      "description": "a hands-on session led by an industry expert"
     },
     {
       "id": "D",
       "name": "the Cultural Festival",
-      "description": "an international food and cultural exchange event on campus"
+      "description": "international food and cultural activities"
     },
     {
       "id": "E",
       "name": "the Charity Fundraiser",
-      "description": "a charity event where students take part in activities to raise money for a local organisation"
+      "description": "activities to raise money for a local charity"
     }
   ],
   "facts": [
     "The group needs to agree on one of the five activities.",
-    "The club has a budget of 2000 dollars for one activity this semester.",
+    "The club has 2,000 dollars for one activity this semester.",
+    "The three of you are responsible for choosing and organising the activity.",
     "You have up to six minutes to reach an agreement."
   ]
 }
