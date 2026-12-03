@@ -1,0 +1,18 @@
+websockets>=12
+sounddevice
+numpy
+scipy
+readchar
+furhat-remote-api  # only for furhat_testing.py
+
+# local speech recognition (GPU: the two nvidia packages provide CUDA 12 libraries)
+faster-whisper
+av<19  # PyAV 19 removed av.open(metadata_errors=...), which faster-whisper 1.2.1 still passes
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*
+
+# voiceprints; CPU build of torch is enough:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+speechbrain

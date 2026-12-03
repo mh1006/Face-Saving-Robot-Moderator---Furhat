@@ -1,0 +1,38 @@
+{
+  "key": "2",
+  "name": "restaurant",
+  "intro": "You and your two new flatmates have just moved to Sweden for a one-year exchange. This Friday is your first dinner out together, and everyone pays for their own meal. Please agree on one restaurant that you and your flatmates will go to together. You have 6 to 8 minutes to reach an agreement. Let's start.",
+  "options": [
+    {
+      "id": "A",
+      "name": "Hamnhallen",
+      "description": "a busy indoor market with about 20 food stands"
+    },
+    {
+      "id": "B",
+      "name": "Café Lindgården",
+      "description": "a small, quiet café next to your flat"
+    },
+    {
+      "id": "C",
+      "name": "Glöd",
+      "description": "a grill-it-yourself restaurant; dinner takes about two hours"
+    },
+    {
+      "id": "D",
+      "name": "Studentköket",
+      "description": "a cheap student restaurant on campus"
+    },
+    {
+      "id": "E",
+      "name": "Stugan",
+      "description": "a traditional Swedish restaurant with a fixed three-course menu"
+    }
+  ],
+  "facts": [
+    "The group needs to agree on one of the five restaurants.",
+    "This Friday is your first dinner out together.",
+    "Everyone pays for their own meal.",
+    "You have 6 to 8 minutes to reach an agreement."
+  ]
+}

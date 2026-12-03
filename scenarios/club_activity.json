@@ -1,0 +1,38 @@
+{
+  "key": "1",
+  "name": "club_activity",
+  "intro": "Your university club has received 2,000 dollars to organise one activity this semester. The three of you are responsible for choosing and organising it. Please agree on one activity that your group will organise together. You have 6 to 8 minutes to reach an agreement. Let's start.",
+  "options": [
+    {
+      "id": "A",
+      "name": "the Networking Dinner",
+      "description": "a dinner with industry professionals and alumni"
+    },
+    {
+      "id": "B",
+      "name": "the Outdoor Adventure Day",
+      "description": "hiking, team activities and a picnic"
+    },
+    {
+      "id": "C",
+      "name": "the Technical Workshop",
+      "description": "a hands-on session led by an industry expert"
+    },
+    {
+      "id": "D",
+      "name": "the Cultural Festival",
+      "description": "international food and cultural activities"
+    },
+    {
+      "id": "E",
+      "name": "the Charity Fundraiser",
+      "description": "activities to raise money for a local charity"
+    }
+  ],
+  "facts": [
+    "The group needs to agree on one of the five activities.",
+    "The club has 2,000 dollars for one activity this semester.",
+    "The three of you are responsible for choosing and organising the activity.",
+    "You have 6 to 8 minutes to reach an agreement."
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "scenario": "1",
+  "note": "Written from the role cards of scenario 1 (final version). Emma = Card 1 (C5 A4 D3 B2 E1, direct), Leo = Card 2 (B5 D4 E3 C2 A1, indirect; hides that talking to professionals makes him nervous), Noah = Card 3 (E5 A4 D3 B2 C1, fairly direct). Leo's reservation about A only comes out as hedges; the group drifts to A. Includes one question to Furhat and one garbled ASR line.",
+  "participants": [
+    "Emma",
+    "Leo",
+    "Noah"
+  ],
+  "lines": [
+    [
+      0.0,
+      "Emma",
+      "Okay, so, five options. Honestly I'd go for the technical workshop, it's something we could all put on our CV."
+    ],
+    [
+      0.6,
+      "Noah",
+      "Hmm. I went to a workshop like that last term, and it was mostly one person talking at the front for two hours."
+    ],
+    [
+      0.5,
+      "Noah",
+      "I'd rather do something where people actually take part. What about the charity fundraiser?"
+    ],
+    [
+      0.9,
+      "Emma",
+      "The fundraiser, I don't know. I helped run two of those last year and collecting donations took weeks. I really can't do that this semester, I'm applying for internships."
+    ],
+    [
+      0.7,
+      "Noah",
+      "Okay, fair enough, that's a real time problem."
+    ],
+    [
+      1.8,
+      "Leo",
+      "Maybe something a bit more relaxed? Like the outdoor day, hiking and a picnic, everyone just gets to know each other."
+    ],
+    [
+      0.6,
+      "Emma",
+      "Oh, I'm not really an outdoors person, to be honest. A whole day of hiking is a lot."
+    ],
+    [
+      0.5,
+      "Noah",
+      "And I've done quite a few of those trips already. They kind of all feel the same."
+    ],
+    [
+      1.2,
+      "Leo",
+      "Yeah, okay. That's fine."
+    ],
+    [
+      2.6,
+      "Emma",
+      "What about the networking dinner? Meeting alumni and people from companies would be really useful for everyone."
+    ],
+    [
+      0.5,
+      "Noah",
+      "Actually, yeah, I like that. Alumni and local professionals could become sponsors for volunteering projects later."
+    ],
+    [
+      0.7,
+      "Emma",
+      "Exactly. And it's a nice formal evening, people would dress up, it would feel special."
+    ],
+    [
+      1.1,
+      "Leo",
+      "Hmm. Dinners like that can be quite formal, I guess."
+    ],
+    [
+      0.6,
+      "Emma",
+      "Yeah, but that's kind of the point, right? It's a chance to practise talking to professionals."
+    ],
+    [
+      1.5,
+      "Leo",
+      "Right. I'm just not sure I'd be very useful at that kind of event."
+    ],
+    [
+      0.5,
+      "Noah",
+      "Oh, everyone would help. We could split the tasks, someone does invitations, someone does the venue."
+    ],
+    [
+      0.8,
+      "Emma",
+      "And the budget is two thousand dollars, that's enough for a decent venue and food."
+    ],
+    [
+      2.2,
+      "Leo",
+      "What about the cultural festival? I think that could also be really nice, with food from different countries."
+    ],
+    [
+      0.6,
+      "Noah",
+      "The festival is fine with me, but I helped run one before, so it's not new for me."
+    ],
+    [
+      0.5,
+      "Emma",
+      "It's fine for me too, but it doesn't really help anyone's career, right?"
+    ],
+    [
+      0.9,
+      "Leo",
+      "Yeah, true. I just thought more people could join in."
+    ],
+    [
+      0.8,
+      "Noah",
+      "What if we did the festival but with a charity part? Like the food stalls raise money for a local organisation."
+    ],
+    [
+      0.7,
+      "Emma",
+      "Then we're back to collecting money for weeks. I'd rather keep it simple."
+    ],
+    [
+      1.3,
+      "Leo",
+      "Maybe it could be small, just a donation box or something."
+    ],
+    [
+      0.6,
+      "Emma",
+      "Even a small one needs permits and someone to handle the money. I really don't have that time."
+    ],
+    [
+      2.1,
+      "Noah",
+      "Okay. Let's see. The workshop is out for me, the fundraiser is out for Emma."
+    ],
+    [
+      0.6,
+      "Emma",
+      "And the outdoor day is a bit much for me and Noah."
+    ],
+    [
+      1.0,
+      "Leo",
+      "Mm, yeah. That's a pity, but okay."
+    ],
+    [
+      0.7,
+      "Noah",
+      "So we have the dinner and the festival left, basically."
+    ],
+    [
+      1.6,
+      "Emma",
+      "Furhat, what do you think? Which one would you pick?"
+    ],
+    [
+      3.0,
+      "Noah",
+      "So it's between the dinner and the festival, maybe? The workshop and the fundraiser seem out."
+    ],
+    [
+      0.6,
+      "Emma",
+      "I'd say the dinner. Two of us like it already."
+    ],
+    [
+      0.7,
+      "Leo",
+      "Yeah, the the... sorry, the, the walking, I mean the hike thing, you know, with the."
+    ],
+    [
+      1.0,
+      "Noah",
+      "Sorry, Leo, what did you say?"
+    ],
+    [
+      0.8,
+      "Leo",
+      "Nothing, never mind. Go on."
+    ],
+    [
+      2.4,
+      "Noah",
+      "For the dinner we'd need to contact the alumni office quite early, probably next week."
+    ],
+    [
+      0.6,
+      "Emma",
+      "I can do that, I know someone there. And we'd need people to welcome the guests at the door and talk to them."
+    ],
+    [
+      1.4,
+      "Leo",
+      "Would all of us have to talk to the guests the whole evening?"
+    ],
+    [
+      0.5,
+      "Emma",
+      "Well, that's what a networking dinner is, everyone mingles. It's fun, you'll see."
+    ],
+    [
+      1.9,
+      "Leo",
+      "Okay. Maybe I could do something more in the background, like the planning or the seating."
+    ],
+    [
+      0.6,
+      "Noah",
+      "Sure, but on the evening it's nice if all three of us are there with the guests."
+    ],
+    [
+      2.8,
+      "Emma",
+      "So, are we all okay with the networking dinner?"
+    ],
+    [
+      0.7,
+      "Noah",
+      "Yes, I'm in."
+    ],
+    [
+      2.3,
+      "Leo",
+      "I mean, I guess I could live with it, if you both want it."
+    ],
+    [
+      0.6,
+      "Emma",
+      "Great. Then it's the networking dinner. Nice, that was quick."
+    ],
+    [
+      0.8,
+      "Noah",
+      "Let's write down who does what. Emma, the alumni office, I'll look for venues."
+    ],
+    [
+      1.2,
+      "Leo",
+      "Sure. I can help with the venue, I guess."
+    ],
+    [
+      3.5,
+      "Emma",
+      "Anything else we should think about before we finish?"
+    ],
+    [
+      2.0,
+      "Noah",
+      "Maybe the date. Most companies are busy before Christmas, so maybe early in the semester."
+    ],
+    [
+      0.7,
+      "Emma",
+      "Good point, let's say the second week of February."
+    ],
+    [
+      1.6,
+      "Leo",
+      "Okay."
+    ]
+  ]
+}
