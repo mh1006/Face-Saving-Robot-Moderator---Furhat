@@ -1,7 +1,7 @@
 {
   "key": "3",
   "name": "seaside_trip",
-  "intro": "You and two classmates are on a day trip to a seaside city. It is a mild, sunny winter afternoon. It is three o'clock, and your train home leaves at five, so there is time for only one more place. Please agree on one place that the three of you will visit together. You have up to six minutes to reach an agreement. Let's start.",
+  "intro": "You and two classmates are on a day trip to a seaside city. It is a mild, sunny winter afternoon. It is three o'clock, and your train home leaves at five, so there is time for only one more place. Please agree on one place that the three of you will visit together. You have 6 to 8 minutes to reach an agreement. Let's start.",
   "options": [
     {
       "id": "A",
@@ -33,6 +33,6 @@
     "The group needs to agree on one of the five places.",
     "It is a mild, sunny winter afternoon.",
     "It is 15:00 and the train home leaves at 17:00, so there is time for only one more place.",
-    "You have up to six minutes to reach an agreement."
+    "You have 6 to 8 minutes to reach an agreement."
   ]
 }

@@ -1,7 +1,7 @@
 {
   "key": "2",
   "name": "restaurant",
-  "intro": "You and your two new flatmates have just moved to Sweden for a one-year exchange. This Friday is your first dinner out together, and everyone pays for their own meal. Please agree on one restaurant that you and your flatmates will go to together. You have up to six minutes to reach an agreement. Let's start.",
+  "intro": "You and your two new flatmates have just moved to Sweden for a one-year exchange. This Friday is your first dinner out together, and everyone pays for their own meal. Please agree on one restaurant that you and your flatmates will go to together. You have 6 to 8 minutes to reach an agreement. Let's start.",
   "options": [
     {
       "id": "A",
@@ -33,6 +33,6 @@
     "The group needs to agree on one of the five restaurants.",
     "This Friday is your first dinner out together.",
     "Everyone pays for their own meal.",
-    "You have up to six minutes to reach an agreement."
+    "You have 6 to 8 minutes to reach an agreement."
   ]
 }

@@ -1,7 +1,7 @@
 {
   "key": "4",
   "name": "course_project",
-  "intro": "Your group has six weeks for a course project. Your sheet lists five possible topics. Please discuss and agree on one topic that your group will carry out. You have up to six minutes.",
+  "intro": "Your group has six weeks for a course project. Your sheet lists five possible topics. Please discuss and agree on one topic that your group will carry out. You have 6 to 8 minutes.",
   "options": [
     {
       "id": "A",
@@ -33,6 +33,6 @@
     "The group needs to agree on one of the five topics.",
     "Everyone in the group gets the same grade.",
     "The teacher said that ambitious projects can earn a bonus.",
-    "You have up to six minutes for the discussion."
+    "You have 6 to 8 minutes for the discussion."
   ]
 }

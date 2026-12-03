@@ -64,7 +64,7 @@ the chosen security level requires a key on the local network, put it in
 2. `w`: robot-led introductions; each person's speech becomes their voiceprint
    (once per session; `v` redoes them).
 3. Participants read their cards and rank the options on paper (robot idle).
-4. Policy (`c` or `a`), scenario key (`1` club activity, `2` restaurant, `3` seaside trip), then
+4. Policy (`a`, `b` or `c`), scenario key (`1` club activity, `2` restaurant, `3` seaside trip), then
    `s`: Furhat reads the scenario's intro and the round starts. The policy is A
    after start-up, so choose it before `s`.
 5. `e` when the group has agreed (Furhat: "Thank you for the discussion."); the

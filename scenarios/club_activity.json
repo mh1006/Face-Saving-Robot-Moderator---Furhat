@@ -1,7 +1,7 @@
 {
   "key": "1",
   "name": "club_activity",
-  "intro": "Your university club has received 2,000 dollars to organise one activity this semester. The three of you are responsible for choosing and organising it. Please agree on one activity that your group will organise together. You have up to six minutes to reach an agreement. Let's start.",
+  "intro": "Your university club has received 2,000 dollars to organise one activity this semester. The three of you are responsible for choosing and organising it. Please agree on one activity that your group will organise together. You have 6 to 8 minutes to reach an agreement. Let's start.",
   "options": [
     {
       "id": "A",
@@ -33,6 +33,6 @@
     "The group needs to agree on one of the five activities.",
     "The club has 2,000 dollars for one activity this semester.",
     "The three of you are responsible for choosing and organising the activity.",
-    "You have up to six minutes to reach an agreement."
+    "You have 6 to 8 minutes to reach an agreement."
   ]
 }

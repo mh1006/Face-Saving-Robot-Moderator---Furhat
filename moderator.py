@@ -568,6 +568,8 @@ class Session:
                 self.log("enroll_ignored", "only when idle (press e to end the round first)")
             else:
                 self.run_async(self.enroll)
+        elif k == "s" and self.phase == "round":
+            self.log("key_ignored", "s: a round is running (press e to end it first)")
         elif k == "s":
             self.start_phase("round")
         elif k == "e" and self.phase != "idle":
