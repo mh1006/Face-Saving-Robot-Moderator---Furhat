@@ -670,7 +670,7 @@ def parse_args():
     ap.add_argument("--voice", choices=["per_mic", "voiceprint"], default=C.VOICE_MODE)
     ap.add_argument("--shared-mic", help="voiceprint mode: input device index or name substring")
     ap.add_argument("--profiles", help="voiceprint mode: load saved voiceprints, skip introductions")
-    ap.add_argument("--asr", choices=["furhat", "local", "none"], default=C.ASR_BACKEND)
+    ap.add_argument("--asr", choices=["furhat", "local", "remote", "none"], default=C.ASR_BACKEND)
     ap.add_argument("--no-asr", action="store_true", help="same as --asr none")
     ap.add_argument("--responder", choices=["facts", "llm"], default=C.RESPONDER,
                     help="what Furhat says when addressed (dialogue.py)")
@@ -694,8 +694,9 @@ def main():
     if args.shared_mic is not None:
         C.SHARED_MIC = int(args.shared_mic) if args.shared_mic.isdigit() else args.shared_mic
     asr_backend = "none" if args.no_asr else args.asr
-    if asr_backend == "local" and args.voice != "voiceprint":
-        print("Local ASR runs on the shared-mic utterances: use it with --voice voiceprint.")
+    if asr_backend in ("local", "remote") and args.voice != "voiceprint":
+        print(f"{asr_backend.capitalize()} ASR runs on the shared-mic utterances: "
+              f"use it with --voice voiceprint.")
         asr_backend = "none"
     if args.voice == "voiceprint" and C.BARGE_IN:
         print("Barge-in is off in voiceprint mode (the shared mic also hears the robot).")
@@ -753,7 +754,8 @@ def main():
     if args.voice == "voiceprint":
         from voiceprint_source import VoiceprintSource
         vp = VoiceprintSource(participants, tracker, session.log, session.on_utterance,
-                              local_asr=asr_backend == "local")
+                              local_asr=asr_backend == "local",
+                              remote_asr=asr_backend == "remote")
         session.voiceprint = vp
         if args.profiles:
             vp.load(args.profiles)

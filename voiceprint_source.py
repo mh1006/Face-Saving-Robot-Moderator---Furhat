@@ -26,7 +26,8 @@ from mic_segmenter import SR, MicSegmenter
 
 
 class VoiceprintSource:
-    def __init__(self, participants, tracker, log, on_utterance, local_asr=False):
+    def __init__(self, participants, tracker, log, on_utterance, local_asr=False,
+                 remote_asr=False):
         if local_asr:
             from asr_local import LocalAsr  # sets up CUDA paths before torch is imported
         from speaker_id import SpeakerEncoder, VoiceProfiles
@@ -36,6 +37,9 @@ class VoiceprintSource:
         self.on_utterance = on_utterance
         print("Loading voiceprint model" + (" and speech recognition..." if local_asr else "..."))
         self.asr = LocalAsr(C.LOCAL_ASR_MODEL, cpu=C.LOCAL_ASR_CPU) if local_asr else None
+        if remote_asr:
+            from asr_remote import RemoteAsr   # faster-whisper on another computer
+            self.asr = RemoteAsr()
         self.profiles = VoiceProfiles(SpeakerEncoder(), min_score=C.SPK_MIN_SCORE,
                                       min_margin=C.SPK_MIN_MARGIN)
         self.prompt = f"Participants: {', '.join(participants)}. Furhat."

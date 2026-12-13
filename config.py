@@ -86,10 +86,17 @@ BARGE_IN_MIN_SPEECH = 0.15       # s of speech needed to count as barge-in
 # ---- speech recognition -----------------------------------------------------
 #   "furhat": Furhat's built-in (cloud) recognizer, robot microphone
 #   "local" : faster-whisper on this laptop, on the voiceprint-mode utterances
+#   "remote": the same, but on another computer running asr_server.py (the
+#             desktop with the GPU); each utterance goes there over HTTP
 #   "none"
 ASR_BACKEND = "furhat"
 LOCAL_ASR_MODEL = "large-v3-turbo"
 LOCAL_ASR_CPU = False            # True on laptops without an NVIDIA GPU (use a small model)
+REMOTE_ASR_URL = "http://riczhang3108.duckdns.org:8765"   # where asr_server.py runs
+REMOTE_ASR_TOKEN_ENV = "ASR_TOKEN"   # password, the same on both computers: in api_keys.py
+                                     # (ASR_TOKEN = "...") or the environment
+REMOTE_ASR_TIMEOUT = 5.0         # s; on timeout the utterance gets no text, the session goes on
+ASR_SERVER_PORT = 8765           # asr_server.py listens here; forward it on the router
 ANSWER_WHEN_ADDRESSED = True     # policy A rule; applied in all policies
 WAKE_WORDS = ["furhat", "fur hat", "for hat"]   # not "robot": scenarios may mention robots
 ANSWER_SILENCE = 0.5             # s of group silence before answering
